@@ -100,7 +100,11 @@ inline fs::path tool(const wchar_t *exe) {
     return buf;
 }
 inline void exec(const fs::path &exe, wstring args, const fs::path &cwd, int timeout,
-                 const fs::path &log) {
+                 const fs::path &log, const fs::path &input = {}, const fs::path &diagnostics = {}) {
+    if (!input.empty())
+        plain(input);
+    if (!diagnostics.empty())
+        plain(diagnostics);
     if (cancel)
         throw Stop{L"Cancelled. Existing results preserved."};
     plain(log);
@@ -108,18 +112,22 @@ inline void exec(const fs::path &exe, wstring args, const fs::path &cwd, int tim
     SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     Handle out(CreateFileW(log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, nullptr));
-    Handle nul(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
-                           0, nullptr));
+    Handle err(diagnostics.empty() ? nullptr
+                                   : CreateFileW(diagnostics.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+                                                 &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    Handle nul(CreateFileW(input.empty() ? L"NUL" : input.c_str(), GENERIC_READ,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr));
     Handle job(CreateJobObjectW(nullptr, nullptr));
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = {};
     info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (out == INVALID_HANDLE_VALUE || !job ||
-        !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof(info)))
+    if (out == INVALID_HANDLE_VALUE || nul == INVALID_HANDLE_VALUE || err == INVALID_HANDLE_VALUE ||
+        !job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof(info)))
         throw Stop{L"Cannot create job or log."};
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdOutput = si.hStdError = out;
+    si.hStdOutput = out;
+    si.hStdError = diagnostics.empty() ? out.h : err.h;
     si.hStdInput = nul;
     PROCESS_INFORMATION pi = {};
     wstring cmd = quote(exe) + L" " + args;
@@ -144,7 +152,7 @@ inline void exec(const fs::path &exe, wstring args, const fs::path &cwd, int tim
     DWORD code = 1;
     GetExitCodeProcess(proc, &code);
     if (code) {
-        auto text = read(log);
+        auto text = read(diagnostics.empty() ? log : diagnostics);
         auto pos = text.find("error");
         if (pos == string::npos)
             pos = 0;
@@ -183,25 +191,33 @@ inline string digest(const fs::path &file) {
 }
 inline string git(const fs::path &cwd, wstring args) {
     auto log = local() / "git.log";
-    exec(tool(L"git.exe"), args, cwd, 90, log);
+    exec(tool(L"git.exe"), args, cwd, 90, log, {}, local() / "git-error.log");
     auto data = read(log);
     while (!data.empty() && (data.back() == '\r' || data.back() == '\n'))
         data.pop_back();
     return data;
 }
-inline void newTask(bool restore) {
-    string sha = restore ? read(local() / "good") : DAEDALUS_REV;
+inline string baseline() {
+    auto sha = read(local() / "accepted");
+    if (!sha.empty() && !revision(sha))
+        throw Stop{L"Invalid accepted revision"};
+    return sha.empty() ? DAEDALUS_REV : sha;
+}
+inline string newTask(bool restore, bool select = true) {
+    string sha = restore ? read(local() / "good") : baseline();
     if (!revision(sha))
         throw Stop{L"Run the checks on a committed build before restoring."};
     plain(repo());
     if (!fs::exists(repo() / ".git"))
-        git(root(), L"clone --branch main " + quote(root() / "DAEDALUS.bundle") + L" " + quote(repo()));
+        git(root(), L"clone " + quote(root() / "DAEDALUS.bundle") + L" " + quote(repo()));
     auto name = id();
     auto path = local() / "tasks" / name;
     plain(path);
     fs::create_directories(path.parent_path());
     git(repo(), L"worktree add -b task/" + wide(name) + L" " + quote(path) + L" " + wide(sha));
-    write(local() / "task", name);
+    if (select)
+        write(local() / "task", name);
+    return name;
 }
 inline void build() {
     auto p = task();
@@ -232,17 +248,20 @@ inline void build() {
 inline string commit() {
     return game().parent_path() == root() ? DAEDALUS_REV : read(game().parent_path() / "commit");
 }
-inline string run() {
+inline string run(fs::path candidate = {}, string revisionOverride = {}) {
     auto name = id();
     auto d = local() / "runs" / name;
     plain(d);
-    plain(game());
+    bool trial = !candidate.empty();
+    if (!trial)
+        candidate = game();
+    plain(candidate);
     fs::create_directories(d);
-    auto sha = commit();
+    auto sha = trial ? revisionOverride : commit();
     if (!revision(sha))
         throw Stop{L"Build requires a recorded Git commit."};
     auto bin = d / "candidate.exe", fixture = d / "fixture.exe";
-    fs::copy_file(game(), bin);
+    fs::copy_file(candidate, bin);
     fs::copy_file(root() / "ClockFixture.exe", fixture);
     fs::copy_file(root() / "route.txt", d / "route.txt");
     for (auto group : {"before", "after"}) {
@@ -257,7 +276,7 @@ inline string run() {
     std::ostringstream data;
     data << "{\n  \"schema\":1, \"project\":\"switchyard\", \"run\":\"" << name << "\",\n  \"commit\":\""
          << sha << "\", \"referenceSource\":\"" << DAEDALUS_REV
-         << "\",\n  \"tool\":\"DAEDALUS 0.1.0\", \"environment\":\"win64\", \"tickHz\":120,\n  "
+         << "\",\n  \"tool\":\"DAEDALUS 0.3.0\", \"environment\":\"win64\", \"tickHz\":120,\n  "
             "\"verdict\":\""
          << (after.pass() ? "pass" : "fail") << "\",\n  \"sha256\":{\n";
     int i = 0;
@@ -270,6 +289,8 @@ inline string run() {
     }
     data << "\n  }\n}\n";
     write(d / "run.json", data.str());
+    if (trial)
+        return name;
     if (after.pass())
         write(local() / "good", sha);
     write(local() / "last", name);

@@ -1,4 +1,4 @@
-#include "backend.hpp"
+#include "control.hpp"
 #include "../samples/switchyard/render.hpp"
 #include <windowsx.h>
 #include <functional>
@@ -17,6 +17,8 @@ enum Action {
     Output,
     Logs,
     StopJob,
+    DeskView,
+    MissionView,
     History = 100
 };
 struct Button {
@@ -103,7 +105,9 @@ void draw(HDC dc) {
     for (int k = 0; k < 3; k++)
         fill(dc, 26 + 7 * k, 25 - 4 * k, 4, 24 + 4 * k, k < 2 ? mint : orange);
     txt(dc, 63, 16, L"DAEDALUS", 28, white, 700);
-    label(dc, 229, 29, L"STUDIO   /   0.1");
+    label(dc, 229, 29, L"STUDIO   /   0.3");
+    button(dc, MissionView, 512, 15, 175, 42, L"Mission Control", true);
+    button(dc, DeskView, 701, 15, 138, 42, L"Agent desk");
     button(dc, Play, 853, 15, 122, 42, L"Play game");
     button(dc, busy ? StopJob : Verify, 986, 15, 166, 42, busy ? L"Cancel job" : L"Run comparison",
            true);
@@ -228,6 +232,16 @@ void invoke(int a) {
     if (a >= History) {
         selectRun(runs.at(a - History));
         notice(L"Saved comparison  /  " + wide(current));
+    } else if (a == MissionView) {
+        control::Board{}.show(GetActiveWindow());
+        cancel = false;
+        refresh();
+        selectRun(read(local() / "last"));
+        notice(L"Mission Control closed. Reopen to continue.");
+    } else if (a == DeskView) {
+        if (loaded)
+            selectRun(current);
+        workspace::Desk{}.open(GetActiveWindow(), current, scores[1]);
     } else if (a == Play) {
         plain(game());
         auto exe = game();
@@ -344,7 +358,7 @@ LRESULT CALLBACK studio(HWND win, UINT m, WPARAM k, LPARAM p) {
 } // namespace
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     try {
-        Handle guard(CreateMutexW(nullptr, FALSE, L"Local\\DAEDALUS_Studio01"));
+        Handle guard(CreateMutexW(nullptr, FALSE, L"Local\\DAEDALUS_Studio03"));
         if (GetLastError() == ERROR_ALREADY_EXISTS) {
             MessageBoxW(nullptr, L"Studio is already running.", L"DAEDALUS", MB_OK);
             return 1;
@@ -364,7 +378,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         } catch (...) {
             notice(L"Cannot verify the previous run. Start a new comparison.", true);
         }
-        auto win = window(studio, L"DAEDALUS Studio   /   Switchyard", W, H);
+        auto win = window(studio, L"DAEDALUS Studio 0.3   /   Switchyard", W, H);
         if (!win)
             return 1;
         SetTimer(win, 1, 120, nullptr);

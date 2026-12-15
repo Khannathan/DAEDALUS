@@ -1,4 +1,4 @@
-"""Verify a Studio 0.1 evidence folder. Python 3.9+, standard library only."""
+"""Verify a Studio 0.3 evidence folder. Python 3.9+, standard library only."""
 import hashlib
 import json
 from pathlib import Path

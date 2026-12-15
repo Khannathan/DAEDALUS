@@ -1,4 +1,5 @@
 #include "replay.hpp"
+#include "countdown.hpp"
 #ifdef _WIN32
 #include "../../studio/windows.hpp"
 #include <chrono>
@@ -21,15 +22,21 @@ void draw(HDC dc) {
                                      : L"Reactivate the plate";
     txt(dc, 44, 56, hint, 26, white, 600);
     fill(dc, 1042, 24, 214, 87, bg);
-    txt(dc, 1064, 35, world.up() ? L"GATE OPEN" : L"GATE CLOSED", 16, world.up() ? ui::mint : orange, 700,
-        185, true);
-    txt(dc, 1064, 54, world.up() ? seconds(std::max(0, duration - world.tick + world.open)) : L"STANDBY",
-        26, white, 600);
-    fill(dc, 235, 656, 810, 42, bg);
-    txt(dc, 257, 667,
+    txt(dc, 1064, 35, world.up() ? L"GATE OPEN" : L"GATE CLOSED", 16, world.up() ? ui::mint : orange,
+        700, 185, true);
+    const auto bar = countdown(world);
+    txt(dc, 1064, 54, world.up() ? seconds(bar.ticks) : L"STANDBY", 26, white, 600);
+    fill(dc, 1064, 95, Countdown::width, 6, rim);
+    if (bar.pixels)
+        fill(dc, 1064, 95, bar.pixels, 6,
+             bar.band == Band::mint    ? ui::mint
+             : bar.band == Band::amber ? ui::amber
+                                       : warningRed);
+    fill(dc, 207, 656, 866, 42, bg);
+    txt(dc, 227, 667,
         L"WASD / ARROWS   Roll      SPACE   Brake      TAB   View      R   Reset      P   Pause      "
         L"ESC   Exit",
-        17, muted, 600);
+        17, muted, 600, 826);
     if (world.finish >= 0 || paused) {
         fill(dc, 420, 285, 440, 142, bg);
         fill(dc, 420, 285, 440, 4, ui::mint);

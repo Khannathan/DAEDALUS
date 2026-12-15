@@ -17,6 +17,7 @@ inline fs::path root() {
     GetModuleFileNameW(nullptr, buf, 32768);
     return fs::path(buf).parent_path();
 }
+constexpr COLORREF amber = RGB(255, 192, 80), warningRed = RGB(255, 92, 100);
 constexpr COLORREF bg = RGB(14, 19, 27), panel = RGB(23, 31, 43), rim = RGB(45, 57, 73),
                    white = RGB(238, 245, 252), muted = RGB(168, 185, 204), mint = RGB(78, 237, 198),
                    orange = RGB(255, 169, 83);

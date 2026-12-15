@@ -7,6 +7,8 @@ NativeChecks.exe "route.txt" "%CHECK%\simulation" || goto error
 start "" /wait "ClockFixture.exe" --replay "route.txt" "%CHECK%\before" || goto error
 start "" /wait "Switchyard.exe" --replay "route.txt" "%CHECK%\after" || goto error
 EvidenceChecks.exe "%CHECK%" || goto error
+IndexChecks.exe "source" "%CHECK%\index" || goto error
+MissionChecks.exe || goto error
 echo PASS - reference reproduced and corrected run passed. Evidence in %CHECK%
 popd
 pause
