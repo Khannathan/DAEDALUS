@@ -1,0 +1,36 @@
+{
+  "format": "DVIEW 1",
+  "scene": "Meridian",
+  "limits": {"fileBytes":65536, "commands":256, "commandBytes":512, "history":128},
+  "syntax": "First line is the format. Each following command is one opcode then its ordered numeric arguments separated by whitespace. Bounds are inclusive. Whole-line comments start with #.",
+  "commands": {
+    "camera.set": [["yawDeg",-180,180],["pitchDeg",-20,85],["radius",3,75],["verticalFovDeg",20,80]],
+    "camera.target": [["x",-30,30],["y",-5,25],["z",-30,30]],
+    "camera.orbit": [["yawDeltaDeg",-720,720],["pitchDeltaDeg",-180,180]],
+    "camera.pan": [["right",-50,50],["up",-50,50]],
+    "camera.zoom": [["factor",0.02,20]],
+    "camera.preset": [["camera",0,3]],
+    "time.set": [["seconds",0,86400]],
+    "exposure.set": [["multiplier",0.25,3]],
+    "grid.set": [["grid",0,1]],
+    "light.set": [["lighting",0,2]],
+    "mode.set": [["surface",0,2]],
+    "reset": [],
+    "undo": [],
+    "redo": []
+  },
+  "integerEnumsByIndex": {
+    "camera": ["Meridian","Front","Survey","Detail"],
+    "grid": ["off","on"],
+    "lighting": ["sunset","day","blue hour"],
+    "surface": ["lit","normals","light only"]
+  },
+  "cli": {
+    "validate": ["--validate","INPUT.dview","NEW_DIRECTORY"],
+    "render": ["--run","INPUT.dview","NEW_DIRECTORY"],
+    "renderSized": ["--run","INPUT.dview","NEW_DIRECTORY","WIDTH","HEIGHT"],
+    "dimensions": {"min":64,"max":8192,"maxPixels":16777216,"default":[1280,720]},
+    "success": {"exit":0,"manifest":"result.json","snapshot":"view.dview","renderOnly":"frame.bmp"},
+    "failure": {"exit":1,"manifestIfDirectoryCreated":"result.json","requiredKeys":["version","ok","error"]}
+  }
+}

@@ -3,6 +3,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | WS_CAPTION | WS_SYSMENU | WS_POPUP
 CAPTION "DAEDALUS   /   Project library"
 FONT 9,"Segoe UI"
 BEGIN
+ CONTROL "Vulkan viewport",416,"BUTTON",BS_OWNERDRAW | WS_TABSTOP,470,8,114,25
  LTEXT "PROJECTS",-1,15,52,139,11
  LISTBOX 401,15,68,176,153,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
  CONTROL "New project",402,"BUTTON",BS_OWNERDRAW | WS_TABSTOP,15,228,85,24
@@ -55,7 +56,7 @@ BEGIN
  LTEXT "Preferred Studio installation",-1,12,148,290,11
  EDITTEXT 437,12,162,247,18,ES_AUTOHSCROLL
  PUSHBUTTON "Browse",438,265,162,59,18
- LTEXT "Choose a compatible 0.4 folder. Open the project from that installation to switch versions.",-1,12,186,314,26
+ LTEXT "Choose a compatible 0.4 or 0.5 folder. Open the project from that installation to switch versions.",-1,12,186,314,26
  DEFPUSHBUTTON "Save",IDOK,181,218,76,20
  PUSHBUTTON "Cancel",IDCANCEL,264,218,60,20
 END

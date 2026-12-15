@@ -8,6 +8,10 @@ using vault::ensure;
 using workspace::narrow;
 using workspace::unicode;
 using path = fs::path;
+inline bool compatibleEngine(const path &folder) {
+    auto label = vault::optional(folder / "REVISION.txt");
+    return label.starts_with("DAEDALUS Studio 0.4.") || label.starts_with("DAEDALUS Studio 0.5.");
+}
 inline path home() {
     wchar_t buf[MAX_PATH];
     ensure(SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, buf)),
@@ -126,7 +130,7 @@ struct Options {
             }
             if (code == 423 || code == 438) {
                 auto dir = browseDir(h, code == 423 ? L"Choose the parent folder"
-                                                    : L"Locate an installed 0.4 engine");
+                                                    : L"Locate an installed 0.4 or 0.5 engine");
                 if (!dir.empty())
                     text(h, code == 423 ? 422 : 437, dir.wstring());
                 return TRUE;
@@ -143,9 +147,8 @@ struct Options {
                     auto preferred = path(field(h, 437));
                     ensure(preferred.is_absolute() && fs::exists(preferred / "DAEDALUS.exe") &&
                                (fs::equivalent(preferred, root()) ||
-                                vault::optional(preferred / "REVISION.txt")
-                                    .starts_with("DAEDALUS Studio 0.4")),
-                           "Choose a compatible 0.4 Studio folder.");
+                                compatibleEngine(preferred)),
+                           "Choose a compatible 0.4 or 0.5 Studio folder.");
                     int hours[] = {0, 4, 24, 168};
                     s.hours = hours[choice(h, 431)];
                     s.keep = GetDlgItemInt(h, 432, nullptr, FALSE);
@@ -381,7 +384,7 @@ struct Library {
         auto preferred = vault::from(vault::optional(p / "preferred"));
         if (!preferred.empty() && fs::exists(preferred / "DAEDALUS.exe") &&
             !fs::equivalent(preferred, root()) &&
-            vault::optional(preferred / "REVISION.txt").starts_with("DAEDALUS Studio 0.4") &&
+            compatibleEngine(preferred) &&
             vault::optional(preferred / "REVISION.txt").find(DAEDALUS_REV) == string::npos) {
             int pick =
                 MessageBoxW(h,
@@ -509,6 +512,13 @@ struct Library {
         }
         if (event != BN_CLICKED)
             return;
+        if (code == 416) {
+            auto exe = root() / "Viewport.exe";
+            ensure(fs::is_regular_file(exe), "Viewport.exe is absent. Use the Vulkan preview package.");
+            ensure(INT_PTR(ShellExecuteW(h, L"open", exe.c_str(), nullptr, root().c_str(), SW_SHOWNORMAL)) > 32,
+                   "Could not start Viewport.exe");
+            return;
+        }
         if (code == 402) {
             auto p = choose(L"New Switchyard");
             if (p.empty())
@@ -592,7 +602,7 @@ struct Library {
         fill(dc, 0, 0, bar.right, bar.bottom, panel);
         fill(dc, 0, 0, 6, bar.bottom, mint);
         title(15, 9, 192, L"Project library", 16, white);
-        title(215, 14, 366, L"DAEDALUS    /    0.4.1    +      PROJECT CONTINUITY", 9, mint);
+        title(215, 14, 242, L"DAEDALUS    /    0.5.0    +    MERIDIAN", 9, mint);
         auto split = rect(202, 52, 1, 260);
         fill(dc, split.left, split.top, 1, split.bottom - split.top, rim);
         auto img = rect(214, 52, 156, 115);
@@ -609,7 +619,7 @@ struct Library {
         auto dc = b.hDC;
         auto r = b.rcItem;
         bool disabled = b.itemState & ODS_DISABLED;
-        bool primary = (b.CtlID == 407 || (!validProject && b.CtlID == 404));
+        bool primary = (b.CtlID == 416 || b.CtlID == 407 || (!validProject && b.CtlID == 404));
         fill(dc, 0, 0, r.right, r.bottom,
              disabled                     ? panel
              : b.itemState & ODS_SELECTED ? amber

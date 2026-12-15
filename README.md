@@ -1,9 +1,22 @@
-# DAEDALUS Studio 0.4.1 Preview
+# DAEDALUS Studio 0.5.0 Preview
+
+## Try the native Vulkan viewport first
+
+1. Extract the entire ZIP to a new folder and keep your previous installation. Start **Viewport.exe** directly, or launch **DAEDALUS.exe** and choose **Vulkan viewport** in the Project library. Leave existing projects closed for this check.
+2. Look for the moving brass rings, suspended lens and coastal mountains. The status bar shows the Vulkan device, frame rate, resolution and sample count. This preview prefers a discrete graphics device. A Windows x64 Vulkan driver is required. No SDK, account or AI session is needed for the packaged viewport.
+3. Drag with the left mouse button to orbit, right to pan, or scroll to zoom. Keys 1–4 change cameras. L cycles lighting, M cycles shading, G toggles the grid and Space pauses. R resets the view. Ctrl+Z and Ctrl+Y undo and redo. Escape closes the viewport.
+4. **Load view** (F9) opens a .dview file. Try examples/Blue-hour.dview. **Capture** (F12) saves the image, exact view and JSON report in a new local folder. The source snapshot includes engine/COMMANDS.md and contracts/viewport.json for batch automation.
+
+Meridian is an isolated rendering scene. Switchyard still runs in its existing renderer. No project upgrade is required to try Meridian. The interactive window is Windows-only. Linux builds support offscreen rendering. This preview does not offer object editing or automatic mission dispatch to the viewport.
+
+## Development principle
+
+Every major feature available to a human developer should eventually be accessible to an AI developer through a structured interface. For each feature, document the commands, inputs, evidence and permission boundaries. Share validation between UI and automation, provide undo for edits, test equivalence and record any remaining gaps. Direct access to commands does not imply permission to accept changes or publish them.
 
 ## If you already have a 0.4 project
 
-1. Close the previous Studio and active tasks. Keep your previous installation. Extract this entire ZIP into a separate folder such as `C:\DAEDALUS\Studio-0.4.1`. Launch DAEDALUS.exe as your regular user.
-2. Choose your existing project from the library. If necessary, use **Locate** and select its folder containing project.dls. If asked to launch a preferred older Studio version, choose **No** to stay in 0.4.1. Confirm the accepted ID and approve rebuilding your trusted project. Studio takes a protected snapshot before switching builds. The game source stays at its accepted commit.
+1. Close the previous Studio and active tasks. Keep your previous installation. Extract this entire ZIP into a separate folder such as `C:\DAEDALUS\Studio-0.5.0`. Launch DAEDALUS.exe as your regular user.
+2. Choose your existing project from the library. If necessary, use **Locate** and select its folder containing project.dls. If asked to launch a preferred older Studio version, choose **No** to stay in 0.5.0. Confirm the accepted ID and approve rebuilding your trusted project. Studio takes a protected snapshot before switching builds. The game source stays at its accepted commit.
 3. Choose **Run QA** in Studio. This builds the accepted game in a fresh task, runs the project's CTest suite and both replays, and builds a separate HUD probe using the new Studio files. It runs locally without an AI session. The active game and current development task remain selected. Allow space for the build and temporary captures.
 4. The **Quality report** opens after capture. Choose **Final second**, then **Reverse**. Expect the warning at 120 ticks and no warning after crossing and reversing. Toggle **Follow** and **Overview**. **Open PNG** opens a full-size image. **Report folder** opens all 22 frames, details, and test rules. Scroll the text panel for measurements. **QA report** on the main window opens the latest completed capture, which can be a mission candidate. Check its revision.
 5. A fault fixture observation at zero ticks is informational. This intentionally bad clock stays open too long at 30 FPS. An older game may still show its warning then. On the normal clock both the warning and bar must clear at closure. Older projects that never had a closing warning report the reduced coverage.
@@ -28,7 +41,7 @@ The Project library keeps Switchyard projects, Git tasks, mission history, evide
 ## First run on Windows x64
 
 1. Keep your existing installation intact. Close Studio, Switchyard, Git operations and any clients editing your project. Make a private safety copy of the entire old folder on another drive if possible. The old Git tasks can point back to the original folder.
-2. Extract the entire new ZIP to a separate short path such as `C:\DAEDALUS\Studio-0.4.1`. Use Git for Windows with relative worktree support (2.56.1 recommended). The included Smoke-Test.cmd exercises a disposable project and checks the sample. Run DAEDALUS.exe as your regular user.
+2. Extract the entire new ZIP to a separate short path such as `C:\DAEDALUS\Studio-0.5.0`. Use Git for Windows with relative worktree support (2.56.1 recommended). The included Smoke-Test.cmd exercises a disposable project and checks the sample. Run DAEDALUS.exe as your regular user.
 3. For a 0.3 project, choose **Import 0.3 project**. Select the extracted 0.3 folder containing DAEDALUS.exe and local. Choose a new project name under `C:\DAEDALUS\Projects` or another writable local folder. Check the full accepted revision and destination in the preview. Cancel if the revision differs from your acceptance record. Allow room for the backup, working copy and a fresh build.
 4. Confirm the import. Studio saves a protected snapshot, checks file hashes, reconnects the copied Git tasks and validates their repository. The library shows the accepted revision separately from the Studio version. Choose **Open project** and approve the rebuild of trusted source. Studio builds the accepted game in a fresh task, runs that revision's tests and compares replays. The game retains its existing source revision when the Studio host changes.
 5. Press **F5**, check your accepted changes and close the game with Escape. Check your mission feedback, task files and previous runs. Click **Projects**, select the protected import snapshot and choose **Restore copy**. Give it a different name. Open the recovery copy, confirm the same revision, rebuild and play it. Use **New Git task** in the recovery copy to check that its new task starts at the accepted commit. Return to the original imported project for development.
@@ -42,7 +55,7 @@ For a fresh sample, choose **New project**. This creates an independent Switchya
 - **Settings** defaults to daily while Studio is active or on the next project open. Choose every four hours, daily, weekly or only after acceptance. Studio backs up after local acceptance and before switching Studio builds. It does not install a background service. An interrupted acceptance is checked on reopening. If backup fails after acceptance, free space and reopen to retry.
 - The default budget is 12 copies and 10 GiB. The latest and **protected** copies survive both limits. A warning can mean these copies alone exceed the budget. The import and pre-upgrade snapshots start protected.
 - **Show folder** opens the selected backup. Copy the entire save- folder, including files, manifest and seal, to another drive. Use **Restore from folder** to select that folder. Each restore produces a new project ID in a new folder. Check its settings, including GitHub and preferred Studio, before continuing. Never run a backup from an untrusted source. SHA-256 checks identify corruption but do not authenticate the author.
-- Set a preferred compatible 0.4 installation per project. Studio can offer to launch that version when available. An installation is separate from the game source. Upgrading game code or merging branches remains a manual development task.
+- Set a preferred compatible 0.4 or 0.5 installation per project. Studio can offer to launch that version when available. An installation is separate from the game source. Upgrading game code or merging branches remains a manual development task.
 - The default GitHub policy is **Manual**. **Local only** disables publishing in Studio. **Ask after acceptance** offers a separate confirmation. Publishing sends the accepted commit and its Git ancestry to a project-specific branch in the configured repository. Review all tracked content and history first. A Git push cannot replace the private project backup.
 
 ## Mission Control
@@ -96,7 +109,7 @@ Agent notes, source excerpts and the cached index stay in local/desk under the p
 Clone this repository with Git. The Windows desktop build uses Git metadata to identify the exact source revision. Use CMake 3.20 or newer and a C++20 compiler. On Windows, run the commands from an x64 developer shell with the Windows SDK and Git on PATH.
 
 ```sh
-git clone --branch studio/0.4.1 https://github.com/Khannathan/DAEDALUS.git
+git clone --branch studio/0.5 https://github.com/Khannathan/DAEDALUS.git
 cd DAEDALUS
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
@@ -119,7 +132,7 @@ Press **F6** in Studio to compare a frame-counting gate against a fixed 120 Hz s
 | 60 FPS | 3.000 s | 3.000 s | Tick 418 |
 | 120 FPS | 1.500 s | 3.000 s | Tick 418 |
 
-The 120 FPS reference run should miss the exit. The fixture/frame-clock branch deliberately makes that defect the default for the sample. Run the passing suite on main.
+The 120 FPS reference run should miss the exit. The fixture/frame-clock branch deliberately makes that defect the default for the sample. Run the passing suite on studio/0.5.
 
 For a standalone Linux comparison, run both targets from the project root.
 

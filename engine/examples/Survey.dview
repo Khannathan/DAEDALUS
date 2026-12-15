@@ -1,0 +1,6 @@
+DVIEW 1
+reset
+camera.preset 2
+light.set 1
+grid.set 1
+time.set 11

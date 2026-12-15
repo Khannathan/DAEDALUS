@@ -1,0 +1,6 @@
+DVIEW 1
+reset
+camera.preset 1
+light.set 2
+exposure.set 1.2
+time.set 6.5

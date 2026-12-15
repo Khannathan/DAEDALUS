@@ -161,9 +161,12 @@ struct Catalog {
                 if (skip || !fs::is_regular_file(p))
                     continue;
                 auto ext = lower(rel.extension().string());
-                static const std::set<string> allow = {".cpp", ".h", ".hpp", ".py", ".rc", ".ico"};
+                static const std::set<string> allow = {".cpp", ".h", ".hpp", ".py", ".rc", ".ico", ".hlsl", ".dview"};
+                if (name == "engine/shaders/shader_pack.hpp")
+                    continue;
                 if (!allow.count(ext) && name != "CMakeLists.txt" &&
-                    name != "samples/switchyard/route.txt" && name != "contracts/run.schema.json")
+                    name != "samples/switchyard/route.txt" && name != "contracts/run.schema.json" &&
+                    name != "contracts/viewport.json")
                     continue;
                 if (++files > 500)
                     throw std::runtime_error("Project exceeds preview limits");

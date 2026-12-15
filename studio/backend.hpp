@@ -282,7 +282,7 @@ inline string run(fs::path candidate = {}, string revisionOverride = {}) {
     std::ostringstream data;
     data << "{\n  \"schema\":1, \"project\":\"switchyard\", \"run\":\"" << name << "\",\n  \"commit\":\""
          << sha << "\", \"referenceSource\":\"" << DAEDALUS_REV
-         << "\",\n  \"tool\":\"DAEDALUS 0.4.1\", \"environment\":\"win64\", \"tickHz\":120,\n  "
+         << "\",\n  \"tool\":\"DAEDALUS 0.5.0\", \"environment\":\"win64\", \"tickHz\":120,\n  "
             "\"verdict\":\""
          << (after.pass() ? "pass" : "fail") << "\",\n  \"sha256\":{\n";
     int i = 0;
