@@ -1,5 +1,13 @@
 # DAEDALUS Studio 0.5.1 Preview
 
+## Viewport hotfix HF1 for Studio 0.5.1
+
+Extract the standalone viewport to a new folder, keep the examples directory beside Viewport.exe and run Viewport.exe. The title should include **0.5.1 HF1**. This build works independently of Studio and does not need a project migration. Save any unsaved edits in the older window before closing it. Use F9 to open a saved scene or view.
+
+Try a continuous left drag for five seconds with the hierarchy open. The bottom right shows **Last orbit** for 15 seconds after release. Repeat with the right button for **Last pan**. Readings count successful or suboptimal Vulkan presents over the time from the first camera change until release. They include any pauses while holding the button. The live FPS indicator refreshes separately. Keep the window size, camera route and background workload similar when comparing builds.
+
+The regression in 0.5.1 requested a full editor repaint on each camera motion. HF1 keeps pointer movement in the camera path, refreshes the native history buttons after a drag when necessary, and limits periodic FPS repaints to the footer. Motion preserves one undo step per drag. The shader pack, sample counts and scene formats are unchanged.
+
 ## Try the Meridian scene editor
 
 1. Extract the entire ZIP to a separate folder. Start **Viewport.exe** directly or choose **Vulkan viewport** in the Project library. Leave Switchyard closed. This preview requires a Vulkan-capable Windows x64 driver. It needs no SDK or AI sign-in to run.
@@ -111,7 +119,7 @@ Agent notes, source excerpts and the cached index stay in local/desk under the p
 Clone this repository with Git. The Windows desktop build uses Git metadata to identify the exact source revision. Use CMake 3.20 or newer and a C++20 compiler. On Windows, run the commands from an x64 developer shell with the Windows SDK and Git on PATH.
 
 ```sh
-git clone --branch studio/0.5.1 https://github.com/Khannathan/DAEDALUS.git
+git clone --branch studio/0.5.1-hf1 https://github.com/Khannathan/DAEDALUS.git
 cd DAEDALUS
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel

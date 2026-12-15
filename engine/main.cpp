@@ -1,5 +1,5 @@
 #include "vk.hpp"
-#include "editor.hpp"
+#include "navigation.hpp"
 #include <chrono>
 namespace view {
 using Pixels = vector<unsigned char>;
@@ -87,6 +87,17 @@ int selftest() {
     r.resize(640, 360);
     s.apply("undo");
     check(a == r.render(s.current, true), "Restore failed");
+    // Exercise a full drag on the same render targets without changing scene instances.
+    Editor orbit;
+    Navigation input;
+    input.begin(Gesture::Orbit, 0, 0);
+    for (int step = 1; step <= 6; ++step) {
+        input.move(orbit, step * 25, step * 4, 0, Navigation::Clock::now());
+        check(a != r.render(orbit.current.camera, true), "Orbit did not change the frame");
+    }
+    input.finish(0, Navigation::Clock::now());
+    orbit.apply("undo");
+    check(a == r.render(orbit.current.camera, true), "Drag undo did not restore pixels");
     // Exercise the same instance buffer between frames as the live inspector.
     Editor changes;
     changes.patch("entity.visible instrument 0");

@@ -126,3 +126,6 @@ if(TARGET Viewport AND Python3_Interpreter_FOUND)
  add_test(NAME scene_cli COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/scene_cli.py"
            $<TARGET_FILE:Viewport> $<$<BOOL:${DAEDALUS_VULKAN_TESTS}>:--gpu>)
 endif()
+
+add_executable(NavigationChecks tests/navigation.cpp)
+add_test(NAME viewport_navigation COMMAND NavigationChecks)

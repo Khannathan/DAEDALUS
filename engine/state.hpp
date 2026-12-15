@@ -54,6 +54,16 @@ struct State {
     V right() const { return unit(cross(direction(), {0, 1, 0})); }
     V up() const { return cross(right(), direction()); }
     V eye() const { return target - direction() * radius; }
+    void orbit(float dx, float dy) {
+        yaw = turn(yaw + dx);
+        pitch = std::clamp(pitch + dy, -20.f, 85.f);
+    }
+    void pan(float dx, float dy) {
+        auto t = target + right() * dx + up() * dy;
+        target = {std::clamp(t.x, -30.f, 30.f), std::clamp(t.y, -5.f, 25.f),
+                  std::clamp(t.z, -30.f, 30.f)};
+    }
+    void zoom(float factor) { radius = std::clamp(radius * factor, 3.f, 75.f); }
     string encode() const {
         std::ostringstream s;
         s.imbue(std::locale::classic());
@@ -115,15 +125,13 @@ struct Session {
         } else if (op == "camera.target")
             s.target = {num(-30, 30), num(-5, 25), num(-30, 30)};
         else if (op == "camera.orbit") {
-            s.yaw = turn(s.yaw + num(-720, 720));
-            s.pitch = std::clamp(s.pitch + num(-180, 180), -20.f, 85.f);
+            float dx = num(-720, 720), dy = num(-180, 180);
+            s.orbit(dx, dy);
         } else if (op == "camera.pan") {
-            float a = num(-50, 50), b = num(-50, 50);
-            auto t = s.target + s.right() * a + s.up() * b;
-            s.target = {std::clamp(t.x, -30.f, 30.f), std::clamp(t.y, -5.f, 25.f),
-                        std::clamp(t.z, -30.f, 30.f)};
+            float dx = num(-50, 50), dy = num(-50, 50);
+            s.pan(dx, dy);
         } else if (op == "camera.zoom")
-            s.radius = std::clamp(s.radius * num(.02f, 20), 3.f, 75.f);
+            s.zoom(num(.02f, 20));
         else if (op == "camera.preset") {
             switch (opt(3)) {
             case 0: {

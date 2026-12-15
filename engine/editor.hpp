@@ -202,6 +202,17 @@ struct Editor {
             revision++;
         current = std::move(next);
     }
+    // The view is not part of the renderer's entity revision. Only the first
+    // actual change in a gesture needs to copy the scene into history.
+    void changeCamera(const State &next, bool record) {
+        if (next == current.camera)
+            return;
+        if (record) {
+            push(undo, current);
+            redo.clear();
+        }
+        current.camera = next;
+    }
     void apply(const string &line, bool record = true) {
         if (line == "undo" || line == "redo") {
             auto &from = line == "undo" ? undo : redo;

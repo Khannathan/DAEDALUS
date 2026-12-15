@@ -662,6 +662,7 @@ struct Renderer : Api {
         } else
             framebuffer(frame, lit, size, {depth.view, color.view});
     }
+    uint64_t presented = 0;
     vector<unsigned char> render(const State &s, bool capture) {
         uint32_t index = 0;
 #ifdef _WIN32
@@ -772,6 +773,8 @@ struct Renderer : Api {
             presentInfo.pSwapchains = &swap;
             presentInfo.pImageIndices = &index;
             auto r = vkQueuePresentKHR(queue, &presentInfo);
+            if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR)
+                ++presented;
             if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
                 stale = true;
             else

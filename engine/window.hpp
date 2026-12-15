@@ -1,5 +1,6 @@
 #pragma once
 #include "inspector.hpp"
+#include "navigation.hpp"
 #include <windowsx.h>
 #include <commdlg.h>
 #include <shlobj.h>
@@ -8,17 +9,65 @@ using std::wstring;
 struct Window : Inspector {
     HWND top{}, canvas{};
 
-    bool open = true, play = true, shot = false, firstMove = false;
-    int drag = 0, x = 0, y = 0, preset = 0;
+    bool open = true, play = true, shot = false;
+    int preset = 0;
+    Navigation navigation;
+    uint64_t presented = 0;
+    wstring lastDrag;
+    Navigation::Clock::time_point expires{};
     wstring device = L"Starting Vulkan", stats;
     static constexpr int header = 60, footer = 36;
     int start(int w) const { return w - 8 * 94 - 12; }
+    void refreshFooter() {
+        RECT r;
+        GetClientRect(top, &r);
+        r.top = std::max<LONG>(0, r.bottom - footer);
+        InvalidateRect(top, &r, FALSE);
+    }
+    void paintFooter(HDC dc, int w, int h) {
+        using namespace ui;
+        txt(dc, 16, h - 28, device, 14, mint, 500, std::min(300, w - 590), true);
+        txt(dc, w - 576, h - 28, stats, 14, white, 500, 238, true);
+        bool show = Navigation::Clock::now() < expires;
+        txt(dc, w - 325, h - 28,
+            show ? lastDrag : L"Left drag  Orbit     Right drag  Pan     Wheel  Zoom", 14,
+            show ? mint : muted, 500, 320);
+    }
+    void finishDrag() {
+        if (!navigation.active())
+            return;
+        auto now = Navigation::Clock::now();
+        auto result = navigation.finish(presented, now);
+        if (result.measured()) {
+            std::wostringstream report;
+            report << (result.kind == Gesture::Orbit ? L"Last orbit   " : L"Last pan   ") << std::fixed
+                   << std::setprecision(1) << result.fps() << L" FPS   /   " << result.seconds << L" s";
+            lastDrag = report.str();
+            expires = now + std::chrono::seconds(15);
+            refreshFooter();
+        }
+        if (result.refreshHistory && panelOn)
+            InvalidateRect(top, nullptr, FALSE);
+        if (GetCapture() == canvas)
+            ReleaseCapture();
+    }
     void paint(HWND win) {
         RECT r;
         GetClientRect(win, &r);
         int w = r.right, h = r.bottom;
         if (!w || !h) {
             ValidateRect(win, nullptr);
+            return;
+        }
+        // Polling the frame counter must not serialize the scene, rebuild the
+        // inspector or allocate a window-sized bitmap.
+        RECT update{};
+        if (GetUpdateRect(win, &update, FALSE) && update.top >= h - footer) {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(win, &ps);
+            ui::fill(dc, 0, h - footer, w, footer, ui::bg);
+            paintFooter(dc, w, h);
+            EndPaint(win, &ps);
             return;
         }
         ui::paint(win, w, h, [&](HDC dc) {
@@ -55,10 +104,7 @@ struct Window : Inspector {
                 DeleteObject(font);
             }
             paintSidebar(dc, w, h);
-            txt(dc, 16, h - 28, device, 14, mint, 500, std::min(300, w - 590), true);
-            txt(dc, w - 576, h - 28, stats, 14, white, 500, 238, true);
-            txt(dc, w - 325, h - 28, L"Left drag  Orbit     Right drag  Pan     Wheel  Zoom", 14, muted,
-                500, 320);
+            paintFooter(dc, w, h);
         });
     }
     int canvasWidth(int w) const { return std::max(1, w - (panelOn ? rail : 0)); }
@@ -296,18 +342,19 @@ struct Window : Inspector {
                 paint(win);
             return 0;
         case WM_KEYDOWN:
-            if (!(p & (1LL << 30)))
+            if (!(p & (1LL << 30))) {
+                if (k != VK_SHIFT && k != VK_CONTROL && k != VK_MENU)
+                    finishDrag();
                 key(int(k));
+            }
             return 0;
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN:
             if (child) {
+                finishDrag();
                 SetFocus(top);
                 SetCapture(canvas);
-                drag = msg == WM_LBUTTONDOWN ? 1 : 2;
-                firstMove = true;
-                x = mx;
-                y = my;
+                navigation.begin(msg == WM_LBUTTONDOWN ? Gesture::Orbit : Gesture::Pan, mx, my);
             } else if (msg == WM_LBUTTONDOWN && my >= 13 && my < 47) {
                 RECT r;
                 GetClientRect(top, &r);
@@ -324,34 +371,19 @@ struct Window : Inspector {
             }
             return 0;
         case WM_CAPTURECHANGED:
-            drag = 0;
+        case WM_CANCELMODE:
+            finishDrag();
             return 0;
         case WM_LBUTTONUP:
         case WM_RBUTTONUP:
-            if (drag) {
-                drag = 0;
-                ReleaseCapture();
+            if (navigation.kind == (msg == WM_LBUTTONUP ? Gesture::Orbit : Gesture::Pan)) {
+                navigation.move(s, mx, my, presented, Navigation::Clock::now());
+                finishDrag();
             }
             return 0;
         case WM_MOUSEMOVE:
-            if (child && drag) {
-                float dx = float(mx - x), dy = float(my - y);
-                x = mx;
-                y = my;
-                if (!dx && !dy)
-                    return 0;
-                float scale = .001f * s.current.camera.radius;
-                auto old = s.current.camera;
-                s.apply(
-                    drag == 1
-                        ? "camera.orbit " + std::to_string(-dx * .29f) + " " + std::to_string(dy * .29f)
-                        : "camera.pan " + std::to_string(-dx * scale) + " " + std::to_string(dy * scale),
-                    firstMove);
-                if (old != s.current.camera) {
-                    InvalidateRect(top, nullptr, FALSE);
-                    firstMove = false;
-                }
-            }
+            if (child && navigation.active())
+                navigation.move(s, mx, my, presented, Navigation::Clock::now());
             return 0;
         case WM_MOUSEWHEEL: {
             POINT pos{mx, my};
@@ -363,9 +395,8 @@ struct Window : Inspector {
                 InvalidateRect(top, nullptr, FALSE);
                 return 0;
             }
-            InvalidateRect(top, nullptr, FALSE);
-            s.apply("camera.zoom " + std::to_string(std::pow(
-                                         .88, std::clamp(GET_WHEEL_DELTA_WPARAM(k) / 120., -15., 15.))));
+            if (Navigation::wheel(s, GET_WHEEL_DELTA_WPARAM(k) / 120.f) && panelOn)
+                InvalidateRect(top, nullptr, FALSE);
             return 0;
         }
         }
@@ -384,7 +415,7 @@ struct Window : Inspector {
         int w = std::min<int>(1520, desktop.right - desktop.left - 32),
             h = std::min<int>(854, desktop.bottom - desktop.top - 36);
         top =
-            CreateWindowW(wc.lpszClassName, L"DAEDALUS Studio 0.5.1    /    Meridian",
+            CreateWindowW(wc.lpszClassName, L"DAEDALUS Studio 0.5.1 HF1    /    Meridian",
                           WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, (desktop.left + desktop.right - w) / 2,
                           (desktop.top + desktop.bottom - h) / 2, w, h, nullptr, nullptr, inst, this);
         check(top, "Cannot create viewport");
@@ -405,12 +436,14 @@ struct Window : Inspector {
             device = gpu;
             using Clock = std::chrono::steady_clock;
             auto previous = Clock::now(), sample = previous;
-            int frames = 0;
+            uint64_t sampleFrame = 0;
             uint64_t rendered = s.revision;
             float poseTime = 0;
             while (open) {
                 MSG m{};
-                while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+                // Give rendering a turn even with a continuous stream of input.
+                for (int budget = 64; budget > 0 && open && PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);
+                     --budget) {
                     if (m.message == WM_QUIT)
                         open = false;
                     TranslateMessage(&m);
@@ -420,7 +453,8 @@ struct Window : Inspector {
                     break;
                 if (IsIconic(top)) {
                     WaitMessage();
-                    previous = Clock::now();
+                    previous = sample = Clock::now();
+                    sampleFrame = presented;
                     continue;
                 }
                 GetClientRect(canvas, &rc);
@@ -449,6 +483,7 @@ struct Window : Inspector {
                     rendered = s.revision;
                 }
                 auto pix = r.render(s.current.camera, shot);
+                presented = r.presented;
                 if (shot && !pix.empty()) {
                     shot = false;
                     play = false;
@@ -459,15 +494,15 @@ struct Window : Inspector {
                         MessageBoxA(top, e.what(), "Capture", MB_ICONWARNING);
                     }
                 }
-                ++frames;
-                auto elapsed = std::chrono::duration<double>(now - sample).count();
+                auto completed = Clock::now();
+                auto elapsed = std::chrono::duration<double>(completed - sample).count();
                 if (elapsed > .6) {
-                    stats = std::to_wstring(int(frames / elapsed + .5)) + L" FPS   " +
+                    stats = std::to_wstring(int((presented - sampleFrame) / elapsed + .5)) + L" FPS   " +
                             std::to_wstring(r.size.width) + L"x" + std::to_wstring(r.size.height) +
                             L"   " + std::to_wstring(r.samples) + L"x MSAA";
-                    frames = 0;
-                    sample = now;
-                    InvalidateRect(top, nullptr, FALSE);
+                    sampleFrame = presented;
+                    sample = completed;
+                    refreshFooter();
                 }
             }
         }
