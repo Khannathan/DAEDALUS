@@ -104,6 +104,45 @@ struct Scene {
     vector<Entity> nodes;
     string selected = "-";
     State camera;
+    vector<string> secondary;
+    vector<string> selection() const {
+        if (selected == "-")
+            return {};
+        auto ids = secondary;
+        ids.insert(ids.begin(), selected);
+        return ids;
+    }
+    void select(string id) {
+        selected = std::move(id);
+        secondary.clear();
+    }
+    bool chosen(const string &id) const {
+        return selected == id || std::find(secondary.begin(), secondary.end(), id) != secondary.end();
+    }
+    void toggle(const string &id) {
+        at(id);
+        if (selected == "-")
+            select(id);
+        else if (selected == id) {
+            selected = secondary.empty() ? "-" : secondary.back();
+            if (!secondary.empty())
+                secondary.pop_back();
+        } else if (chosen(id))
+            std::erase(secondary, id);
+        else
+            secondary.push_back(id);
+    }
+    vector<string> roots() const {
+        vector<string> result;
+        for (auto &id : selection()) {
+            auto p = at(id).parent;
+            while (p != "-" && !chosen(p))
+                p = at(p).parent;
+            if (p == "-")
+                result.push_back(id);
+        }
+        return result;
+    }
     bool operator==(const Scene &) const = default;
     static Scene meridian() {
         Scene s;
@@ -187,6 +226,10 @@ struct Scene {
             check(e.speed >= -8 && e.speed <= 8, "Spin must be between -8 and 8");
         }
         check(selected == "-" || ids.contains(selected), "Invalid selection");
+        std::set<string> picked{selected};
+        for (auto &id : secondary)
+            check(selected != "-" && ids.contains(id) && picked.insert(id).second,
+                  "Invalid selection set");
         std::map<string, Resolved> result;
         std::set<string> active;
         std::function<Resolved(const string &)> visit = [&](const string &id) -> Resolved {
@@ -239,7 +282,10 @@ struct Scene {
         return s.str();
     }
     string encode() const {
-        return "DSCENE 1\nscene.empty\n" + rows() + "entity.select " + selected + "\n" +
+        string more;
+        for (auto &id : secondary)
+            more += "selection.add " + id + "\n";
+        return "DSCENE 1\nscene.empty\n" + rows() + "entity.select " + selected + "\n" + more +
                camera.encode().substr(8) + "scene.end\n";
     }
     string report() const {
@@ -283,7 +329,7 @@ struct Scene {
             check(validId(item.id) && !has(item.id), "Duplicate or invalid ID " + item.id);
             nodes.push_back(item);
         }
-        selected = target;
+        select(target);
     }
 };
 } // namespace view

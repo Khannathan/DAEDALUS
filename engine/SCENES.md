@@ -1,4 +1,6 @@
-# Meridian scenes · 0.5.1
+# Meridian scenes · 0.5.2
+
+See [visual editing](VISUAL.md) for selection sets, handles, snapping and bounds.
 
 A scene file defines the editable objects, hierarchy, appearance, selection, camera and animation time. Mesh names refer to procedural geometry built into Studio. The sky, water and the global lighting model belong to the renderer. The JSON [command catalog](../contracts/scene.json) lists the available components, exact arguments and limits. Camera operations use the [viewport protocol](COMMANDS.md).
 

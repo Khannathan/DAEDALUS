@@ -179,3 +179,16 @@ float4 scenePS(Pixel input):SV_TARGET{
  }
  return float4(finish(c,ray),1);
 }
+
+// Editor lines and handles are tessellated in viewport pixels before this pass.
+struct HandlePixel {
+ float4 clip:SV_POSITION;
+ [[vk::location(0)]] float4 color:COLOR;
+};
+HandlePixel handleVS([[vk::location(0)]] float3 p:POSITION, [[vk::location(2)]] float4 c:COLOR) {
+ HandlePixel h;
+ h.clip=float4(p,1);
+ h.color=c;
+ return h;
+}
+float4 handlePS(HandlePixel input):SV_TARGET { return input.color; }

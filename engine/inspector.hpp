@@ -1,5 +1,5 @@
 #pragma once
-#include "editor.hpp"
+#include "gizmo.hpp"
 #include "../studio/windows.hpp"
 #include <commdlg.h>
 #include <shlobj.h>
@@ -165,16 +165,20 @@ inline bool saveAs(HWND top, const Scene &s) {
 }
 struct Inspector {
     Editor s;
+    Tools tools;
     bool panelOn = true;
     int scroll = 0;
     static constexpr int rail = 314, rowHeight = 24;
     std::set<string> folded = {"signals"};
     string saved = s.current.fingerprint();
-    wstring note = L"F4  Hide panel     F9  Load     F12  Capture";
+    wstring note = L"Shift-click to select several objects";
     bool dirty() const { return saved != s.current.fingerprint(); }
     string nextId() const {
         int i = 1;
-        while (s.current.has("item" + std::to_string(i)))
+        while (std::any_of(s.current.nodes.begin(), s.current.nodes.end(), [&](auto &e) {
+            auto prefix = "item" + std::to_string(i);
+            return e.id == prefix || e.id.starts_with(prefix + ".");
+        }))
             i++;
         return "item" + std::to_string(i);
     }
@@ -214,7 +218,14 @@ struct Inspector {
         Focus,
         Visibility,
         Expand,
-        Select
+        Select,
+        PickTool,
+        MoveTool,
+        RotateTool,
+        ScaleTool,
+        SpaceTool,
+        SnapTool,
+        AlignTool
     };
     struct Hit {
         RECT bounds;
@@ -260,7 +271,23 @@ struct Inspector {
               mint, 169, true);
         button(188, top + 39, 52, L"+ Add", Add);
         button(245, top + 39, 57, L"Delete", Remove, scene.selected != "-");
-        int listTop = top + 73;
+        button(12, top + 73, 65, L"Q  Pick", PickTool, true, tools.selectOnly);
+        button(82, top + 73, 68, L"W  Move", MoveTool, true,
+               !tools.selectOnly && tools.tool == Tool::Move);
+        button(155, top + 73, 74, L"E  Rotate", RotateTool, true,
+               !tools.selectOnly && tools.tool == Tool::Rotate);
+        button(234, top + 73, 68, L"R  Scale", ScaleTool, true,
+               !tools.selectOnly && tools.tool == Tool::Scale);
+        button(12, top + 105, 65, tools.local ? L"Local" : L"World", SpaceTool);
+        button(82, top + 105, 110,
+               !tools.snap                  ? L"Snap off"
+               : tools.selectOnly           ? L"Snap on"
+               : tools.tool == Tool::Move   ? L"Snap  0.5 m"
+               : tools.tool == Tool::Rotate ? L"Snap  15°"
+                                            : L"Snap  10%",
+               SnapTool, true, tools.snap);
+        button(197, top + 105, 105, L"Align  0.5 m", AlignTool, scene.selected != "-");
+        int listTop = top + 138;
         auto ids = rows();
         int count = std::max(1, (split - listTop) / rowHeight);
         int limit = std::max(0, int(ids.size()) - count);
@@ -273,10 +300,10 @@ struct Inspector {
             auto &a = world.at(id);
             int y = listTop + (i - scroll) * rowHeight;
             int x = 14 + std::min(a.depth - 1, 6) * 14;
-            bool selected = scene.selected == id;
+            bool selected = scene.chosen(id);
             if (selected) {
                 fill(dc, left + 9, y, rail - 20, rowHeight, RGB(31, 69, 72));
-                fill(dc, left + 9, y, 3, rowHeight, mint);
+                fill(dc, left + 9, y, 3, rowHeight, scene.selected == id ? mint : RGB(120, 174, 237));
             }
             bool branch = std::any_of(scene.nodes.begin(), scene.nodes.end(),
                                       [&](auto &n) { return n.parent == id; });
@@ -300,7 +327,10 @@ struct Inspector {
         if (scene.selected != "-") {
             auto &e = scene.at(scene.selected);
             auto &resolved = world.at(e.id);
-            label(125, split + 10, wide(e.shape) + (e.turn ? L"  /  Turn" : L""), 14, muted, 174, true);
+            label(125, split + 10,
+                  scene.secondary.empty() ? wide(e.shape) + (e.turn ? L"  /  Turn" : L"")
+                                          : std::to_wstring(scene.secondary.size() + 1) + L" selected",
+                  14, muted, 174, true);
             label(14, split + 29, wide(e.name), 18, white, 284);
             label(14, split + 55, L"ID  " + wide(e.id), 13, muted, 284, true);
             auto triplet = [&](int y, wstring name, V v) {
@@ -323,7 +353,8 @@ struct Inspector {
             label(14, split + 158,
                   L"Lamps  " + wide(resolved.lamps) + L"     Spin  " + scalar(resolved.speed, 4) + L"x",
                   14, muted, 284);
-            button(12, split + 185, 83, L"Edit", Edit, true, true);
+            button(12, split + 185, 83, scene.secondary.empty() ? L"Edit" : L"Primary", Edit, true,
+                   true);
             button(100, split + 185, 110, L"Duplicate", Copy);
             button(215, split + 185, 86, L"Frame", Focus);
         } else

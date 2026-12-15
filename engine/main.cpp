@@ -1,4 +1,5 @@
 #include "vk.hpp"
+#include "gizmo.hpp"
 #include "navigation.hpp"
 #include <chrono>
 namespace view {
@@ -22,6 +23,7 @@ void snapshot(const fs::path &dir, const Scene &s) {
     write(dir / "view.dview", s.camera.encode());
     write(dir / "scene.dscene", s.encode());
     write(dir / "entities.json", s.report());
+    write(dir / "spatial.json", geometry().report(s));
 }
 void save(const fs::path &dir, const Scene &s, const Renderer &r, const Pixels &pixels) {
     auto [w, h] = r.size;
@@ -77,6 +79,16 @@ int selftest() {
     }
     check(low > 2000 && high > 2000, "Blank or low contrast frame");
     check(r.render(s.current, true) == a, "Non-repeatable frame");
+    Scene selected = Scene::meridian();
+    selected.select("lens");
+    auto old = a;
+    for (auto tool : {Tool::Move, Tool::Rotate, Tool::Scale}) {
+        Overlay handles(selected, 640, 360, Tools{tool, false});
+        auto current = r.render(s.current, true, handles.vertices);
+        check(current != a && current != old, "Missing editor overlay");
+        old = std::move(current);
+    }
+    check(a == r.render(s.current, true), "Handles leaked into capture");
     s.apply("light.set 2");
     check(r.render(s.current, true) != a, "Lighting unchanged");
     s.apply("undo");

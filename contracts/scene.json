@@ -16,7 +16,16 @@
     "scene.require": ["revision"],
     "entity.add": ["id","parent","mesh","quotedName"],
     "entity.define": ["id","parent","mesh","x","y","z","rx","ry","rz","sx","sy","sz","visible","lamps","spin","quotedName"],
-    "entity.select": ["id"],
+    "entity.select": ["idOrDash"],
+    "selection.pick": ["viewportWidth","viewportHeight","pixelX","pixelY","replaceOrToggle"],
+    "selection.add": ["id"],
+    "selection.toggle": ["id"],
+    "selection.move": ["space","axis","metres","snapMetres"],
+    "selection.rotate": ["space","axis","degrees","snapDegrees"],
+    "selection.scale": ["space","axisOrAll","fractionalChange","snapFraction"],
+    "selection.grid": ["metres"],
+    "selection.copy": ["newIdPrefix","worldDx","worldDy","worldDz"],
+    "selection.remove": [],
     "entity.frame": ["id"],
     "entity.clone": ["sourceId","newRootId"],
     "entity.remove": ["id"],
@@ -31,6 +40,16 @@
     "entity.spin": ["id","multiplier"],
     "entity.turn": ["id","degreesPerSecond"]
   },
+  "visualEditing": {
+    "since":"0.5.2",
+    "space":["world","local"], "axis":["x","y","z"], "axisOrAll":["x","y","z","all"],
+    "replaceOrToggle":["replace","toggle"], "idOrDash":"- clears the selection",
+    "snapStep":[0,3600], "gridSpacing":[0.001,100], "amount":[-3600,3600],
+    "scaleFactor":"1 + snapped fractionalChange must be positive",
+    "pivot":"Mean of selected root positions in world space",
+    "pixels":"Top left origin, pixel centers, viewport excluding editor panels",
+    "spatialReport":"spatial.json contains revision, selection and bounds keyed by ID with min and max XYZ or null"
+  },
   "patchHistory": ["undo","redo"],
   "cli": {
     "inspect":["--validate","SCENE_OR_VIEW","NEW_DIRECTORY"],
@@ -38,7 +57,7 @@
     "inspectPatch":["--check","SCENE_OR_VIEW","PATCH","NEW_DIRECTORY"],
     "renderPatch":["--apply","SCENE_OR_VIEW","PATCH","NEW_DIRECTORY"],
     "renderSize": "Append WIDTH HEIGHT to either render command. See viewport.json for limits.",
-    "successFiles":["scene.dscene","entities.json","view.dview","result.json"],
+    "successFiles":["scene.dscene","entities.json","spatial.json","view.dview","result.json"],
     "renderFile":"frame.bmp",
     "exitCodes":{"success":0,"error":1}
   }

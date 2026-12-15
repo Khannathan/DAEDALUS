@@ -1,5 +1,5 @@
 #pragma once
-#include "entities.hpp"
+#include "spatial.hpp"
 namespace view {
 struct Arguments {
     std::istringstream in;
@@ -40,7 +40,47 @@ inline void sceneCommand(Scene &s, const string &line) {
         check(args.word() == s.fingerprint(),
               "The scene has changed. Inspect it again before applying this patch.");
     } else if (op == "entity.select") {
-        s.selected = args.word();
+        s.select(args.word());
+    } else if (op == "selection.add" || op == "selection.toggle") {
+        auto id = args.word();
+        if (op == "selection.toggle" || !s.chosen(id))
+            s.toggle(id);
+        else
+            s.at(id);
+    } else if (op == "selection.pick") {
+        auto w = args.number(), h = args.number(), x = args.number(), y = args.number();
+        auto mode = args.word();
+        check(w >= 1 && w <= 32768 && h >= 1 && h <= 32768 && w == int(w) && h == int(h) &&
+                  (mode == "replace" || mode == "toggle"),
+              "Invalid pick size or mode");
+        auto id = geometry().pick(s, int(w), int(h), x, y);
+        if (mode == "replace")
+            s.select(id);
+        else if (id != "-")
+            s.toggle(id);
+    } else if (op == "selection.grid") {
+        float step = args.number();
+        check(step >= .001f && step <= 100, "Grid requires 0.001 to 100 metres");
+        auto w = s.resolve();
+        auto center = pivot(s.roots(), w);
+        for (int i = 0; i < 3; ++i) {
+            auto value = dot(center, axis(Affine{}, i));
+            Change{Tool::Move, false, i, std::round(value / step) * step - value, 0}.apply(s);
+        }
+    } else if (op == "selection.remove") {
+        removeChosen(s);
+    } else if (op == "selection.copy") {
+        auto prefix = args.word();
+        copyChosen(s, prefix, args.xyz());
+    } else if (op == "selection.move" || op == "selection.rotate" || op == "selection.scale") {
+        auto space = args.word(), ax = args.word();
+        check(space == "local" || space == "world", "Use local or world");
+        int i = ax == "x" ? 0 : ax == "y" ? 1 : ax == "z" ? 2 : ax == "all" ? 3 : -1;
+        Change{op == "selection.move"     ? Tool::Move
+               : op == "selection.rotate" ? Tool::Rotate
+                                          : Tool::Scale,
+               space == "local", i, args.number(), args.number()}
+            .apply(s);
     } else if (op == "entity.add" || op == "entity.define") {
         Entity e;
         e.id = args.word();
@@ -54,7 +94,7 @@ inline void sceneCommand(Scene &s, const string &line) {
         }
         e.name = args.label();
         s.nodes.push_back(e);
-        s.selected = e.id;
+        s.select(e.id);
     } else if (op.starts_with("entity.")) {
         auto id = args.word();
         auto &e = s.at(id);
@@ -63,7 +103,8 @@ inline void sceneCommand(Scene &s, const string &line) {
         else if (op == "entity.remove") {
             auto ids = s.order(id);
             if (s.below(s.selected, id))
-                s.selected = e.parent;
+                s.select(e.parent);
+            std::erase_if(s.secondary, [&](auto &n) { return s.below(n, id); });
             std::erase_if(s.nodes,
                           [&](auto &n) { return std::find(ids.begin(), ids.end(), n.id) != ids.end(); });
         } else if (op == "entity.name")
@@ -99,7 +140,8 @@ inline void sceneCommand(Scene &s, const string &line) {
             s.camera.radius = std::clamp((e.shape == "group" || e.shape == "platform" ? 19.f : 14.f) *
                                              std::sqrt(dot(w.matrix.x, w.matrix.x)),
                                          3.f, 75.f);
-            s.selected = id;
+            if (s.selected != id)
+                s.select(id);
         } else
             throw std::runtime_error("Unknown entity command: " + op);
     } else {
@@ -223,7 +265,7 @@ struct Editor {
             from.pop_back();
             return;
         }
-        if (!record && !line.starts_with("entity.")) {
+        if (!record && !line.starts_with("entity.") && !line.starts_with("selection.")) {
             Session s;
             s.current = current.camera;
             s.apply(line, false);

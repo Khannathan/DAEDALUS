@@ -1,0 +1,17 @@
+DPATCH 1
+scene.require eadfe397589b19ef
+# Raise the front pair together and add a second pair beyond the altar.
+entity.select w0
+selection.add e0
+selection.move world y 0.97 0.5
+selection.copy rear 0 0 -17
+selection.scale world all 0.4 0.1
+selection.rotate world y 14 15
+entity.lamps rear.1 violet
+entity.lamps rear.2 violet
+entity.select sun
+selection.scale local all -0.2 0.1
+light.set 0
+camera.set -13 18 27 41
+camera.target 0 3 -2
+scene.end

@@ -1,0 +1,7 @@
+DSCENE 1
+scene.empty
+camera.set 26 20 13 44
+camera.target 0 1 0
+grid.set 1
+light.set 1
+scene.end

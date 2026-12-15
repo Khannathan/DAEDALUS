@@ -1,21 +1,25 @@
-# DAEDALUS Studio 0.5.1 Preview
+# DAEDALUS Studio 0.5.2 Preview
 
-## Viewport hotfix HF1 for Studio 0.5.1
+## Visual Scene Editor
 
-Extract the standalone viewport to a new folder, keep the examples directory beside Viewport.exe and run Viewport.exe. The title should include **0.5.1 HF1**. This build works independently of Studio and does not need a project migration. Save any unsaved edits in the older window before closing it. Use F9 to open a saved scene or view.
+Extract the whole archive to a new folder and launch **Viewport.exe** directly. The editor needs a Vulkan-capable Windows x64 driver. It runs without opening a Switchyard project or connecting an AI account. Keep your earlier installations and save edited scenes under fresh names.
 
-Try a continuous left drag for five seconds with the hierarchy open. The bottom right shows **Last orbit** for 15 seconds after release. Repeat with the right button for **Last pan**. Readings count successful or suboptimal Vulkan presents over the time from the first camera change until release. They include any pauses while holding the button. The live FPS indicator refreshes separately. Keep the window size, camera route and background workload similar when comparing builds.
+1. Press **F9** and open **examples/Lantern-Quay.dscene**. Look for 94 entities and the bridge facing the large Sun crystal.
+2. Click the nearest left crystal. The inspector should show **w0.lens**. Press **W** and drag the green arrow up. Press **Ctrl+Z** once to put it back.
+3. Shift-click the matching crystal on the right. Both should have corner marks. Turn on **Snap** with **S**, then move the pair. Press **Escape** during the drag to cancel. Use **E** to rotate the pair, or **R** and drag the white center up to enlarge it.
+4. Reopen the original example after saving any changes you want to keep. Open **examples/High-Tide.dpatch** via F9. Expect 120 entities at sunset. One undo should restore the 94-entity scene. The patch checks the starting revision.
+5. Use **Ctrl+N** for a blank scene with a visible grid. Choose **+ Add**, select a shape and apply. Use the Scene root parent when adding independent objects. **Ctrl+S** saves a new copy.
 
-The regression in 0.5.1 requested a full editor repaint on each camera motion. HF1 keeps pointer movement in the camera path, refreshes the native history buttons after a drag when necessary, and limits periodic FPS repaints to the footer. Motion preserves one undo step per drag. The shader pack, sample counts and scene formats are unchanged.
+See the [visual editing guide](engine/VISUAL.md) and [command catalog](contracts/scene.json). In the Windows ZIP, these files are under source. F12 writes a clean frame without editing handles, the scene and camera, and the entities, spatial and render reports. The previous scene and view formats still open. A saved multi-selection uses new commands that require 0.5.2.
 
 ## Try the Meridian scene editor
 
 1. Extract the entire ZIP to a separate folder. Start **Viewport.exe** directly or choose **Vulkan viewport** in the Project library. Leave Switchyard closed. This preview requires a Vulkan-capable Windows x64 driver. It needs no SDK or AI sign-in to run.
 2. Press **F9** and open **examples/Twin-Horizons.dscene**. Look for two observatories and a hierarchy with 31 entities. The amber one on the left is selected. Press **Space** to play the animation.
 3. Press **H** to hide the selected assembly and **Ctrl+Z** to restore it. Choose **Edit** to change position, rotation, scale, parent or lighting. **Save copy** writes a new scene. Choose an unused name. **F4** toggles the inspector.
-4. Press **F12** to capture a frame, view, scene and two JSON reports. In the ZIP, see source/engine/SCENES.md for the complete exercise and command examples. See source/contracts/scene.json for the AI command catalog.
+4. Press **F12** to capture a frame, view, scene and three JSON reports. In the ZIP, see source/engine/SCENES.md for the complete exercise and command examples. See source/contracts/scene.json for the AI command catalog.
 
-Left drag orbits, right drag pans and scroll zooms over the canvas. Keys 1–4 change cameras. L cycles lighting, M cycles shading, G toggles the grid and R resets the view. F9 accepts existing .dview files, complete .dscene files and .dpatch edit batches. The [scene guide](engine/SCENES.md) covers persistence and undo.
+Left drag orbits, right drag pans and scroll zooms over the canvas. Keys 1–4 change cameras. L cycles lighting, M cycles shading, G toggles the grid and Home resets the view. F9 accepts existing .dview files, complete .dscene files and .dpatch edit batches. The [scene guide](engine/SCENES.md) covers persistence and undo.
 
 The interactive editor runs on Windows. Linux supports command-line validation and rendering. Scenes are standalone local files. Switchyard continues to use its existing renderer and project backups. Automatic Mission Control dispatch of scene edits is still pending.
 
@@ -25,8 +29,8 @@ Every major feature available to a human developer should eventually be accessib
 
 ## If you already have a 0.4 project
 
-1. Close the previous Studio and active tasks. Keep your previous installation. Extract this entire ZIP into a separate folder such as `C:\DAEDALUS\Studio-0.5.1`. Launch DAEDALUS.exe as your regular user.
-2. Choose your existing project from the library. If necessary, use **Locate** and select its folder containing project.dls. If asked to launch a preferred older Studio version, choose **No** to stay in 0.5.1. Confirm the accepted ID and approve rebuilding your trusted project. Studio takes a protected snapshot before switching builds. The game source stays at its accepted commit.
+1. Close the previous Studio and active tasks. Keep your previous installation. Extract this entire ZIP into a separate folder such as `C:\DAEDALUS\Studio-0.5.2`. Launch DAEDALUS.exe as your regular user.
+2. Choose your existing project from the library. If necessary, use **Locate** and select its folder containing project.dls. If asked to launch a preferred older Studio version, choose **No** to stay in 0.5.2. Confirm the accepted ID and approve rebuilding your trusted project. Studio takes a protected snapshot before switching builds. The game source stays at its accepted commit.
 3. Choose **Run QA** in Studio. This builds the accepted game in a fresh task, runs the project's CTest suite and both replays, and builds a separate HUD probe using the new Studio files. It runs locally without an AI session. The active game and current development task remain selected. Allow space for the build and temporary captures.
 4. The **Quality report** opens after capture. Choose **Final second**, then **Reverse**. Expect the warning at 120 ticks and no warning after crossing and reversing. Toggle **Follow** and **Overview**. **Open PNG** opens a full-size image. **Report folder** opens all 22 frames, details, and test rules. Scroll the text panel for measurements. **QA report** on the main window opens the latest completed capture, which can be a mission candidate. Check its revision.
 5. A fault fixture observation at zero ticks is informational. This intentionally bad clock stays open too long at 30 FPS. An older game may still show its warning then. On the normal clock both the warning and bar must clear at closure. Older projects that never had a closing warning report the reduced coverage.
@@ -51,7 +55,7 @@ The Project library keeps Switchyard projects, Git tasks, mission history, evide
 ## First run on Windows x64
 
 1. Keep your existing installation intact. Close Studio, Switchyard, Git operations and any clients editing your project. Make a private safety copy of the entire old folder on another drive if possible. The old Git tasks can point back to the original folder.
-2. Extract the entire new ZIP to a separate short path such as `C:\DAEDALUS\Studio-0.5.1`. Use Git for Windows with relative worktree support (2.56.1 recommended). The included Smoke-Test.cmd exercises a disposable project and checks the sample. Run DAEDALUS.exe as your regular user.
+2. Extract the entire new ZIP to a separate short path such as `C:\DAEDALUS\Studio-0.5.2`. Use Git for Windows with relative worktree support (2.56.1 recommended). The included Smoke-Test.cmd exercises a disposable project and checks the sample. Run DAEDALUS.exe as your regular user.
 3. For a 0.3 project, choose **Import 0.3 project**. Select the extracted 0.3 folder containing DAEDALUS.exe and local. Choose a new project name under `C:\DAEDALUS\Projects` or another writable local folder. Check the full accepted revision and destination in the preview. Cancel if the revision differs from your acceptance record. Allow room for the backup, working copy and a fresh build.
 4. Confirm the import. Studio saves a protected snapshot, checks file hashes, reconnects the copied Git tasks and validates their repository. The library shows the accepted revision separately from the Studio version. Choose **Open project** and approve the rebuild of trusted source. Studio builds the accepted game in a fresh task, runs that revision's tests and compares replays. The game retains its existing source revision when the Studio host changes.
 5. Press **F5**, check your accepted changes and close the game with Escape. Check your mission feedback, task files and previous runs. Click **Projects**, select the protected import snapshot and choose **Restore copy**. Give it a different name. Open the recovery copy, confirm the same revision, rebuild and play it. Use **New Git task** in the recovery copy to check that its new task starts at the accepted commit. Return to the original imported project for development.
@@ -119,7 +123,7 @@ Agent notes, source excerpts and the cached index stay in local/desk under the p
 Clone this repository with Git. The Windows desktop build uses Git metadata to identify the exact source revision. Use CMake 3.20 or newer and a C++20 compiler. On Windows, run the commands from an x64 developer shell with the Windows SDK and Git on PATH.
 
 ```sh
-git clone --branch studio/0.5.1-hf1 https://github.com/Khannathan/DAEDALUS.git
+git clone --branch studio/0.5.2 https://github.com/Khannathan/DAEDALUS.git
 cd DAEDALUS
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
@@ -142,7 +146,7 @@ Press **F6** in Studio to compare a frame-counting gate against a fixed 120 Hz s
 | 60 FPS | 3.000 s | 3.000 s | Tick 418 |
 | 120 FPS | 1.500 s | 3.000 s | Tick 418 |
 
-The 120 FPS reference run should miss the exit. The fixture/frame-clock branch deliberately makes that defect the default for the sample. Run the passing suite on studio/0.5.1.
+The 120 FPS reference run should miss the exit. The fixture/frame-clock branch deliberately makes that defect the default for the sample. Run the passing suite on studio/0.5.2.
 
 For a standalone Linux comparison, run both targets from the project root.
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Daedalus VERSION 0.5.1 LANGUAGES CXX)
+project(Daedalus VERSION 0.5.2 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
@@ -129,3 +129,12 @@ endif()
 
 add_executable(NavigationChecks tests/navigation.cpp)
 add_test(NAME viewport_navigation COMMAND NavigationChecks)
+
+add_executable(VisualChecks tests/visual.cpp)
+foreach(SUITE picking grouping spaces gestures)
+ add_test(NAME visual_${SUITE} COMMAND VisualChecks ${SUITE})
+endforeach()
+if(TARGET Viewport AND Python3_Interpreter_FOUND)
+ add_test(NAME visual_cli COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/visual_cli.py"
+           $<TARGET_FILE:Viewport> $<$<BOOL:${DAEDALUS_VULKAN_TESTS}>:--gpu>)
+endif()

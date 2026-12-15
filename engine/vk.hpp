@@ -167,9 +167,9 @@ struct Renderer : Api {
     VkPipelineLayout layout{};
     VkRenderPass lit{}, shadow{};
     VkFramebuffer frame{}, sunMap{};
-    VkPipeline pipeline{}, shadowPipe{};
+    VkPipeline pipeline{}, shadowPipe{}, handlePipe{};
     Image depth, msaa, color, map;
-    Buffer vertices, readback, instances;
+    Buffer vertices, readback, instances, handles;
     std::map<string, Section> parts;
     vector<Draw> objects;
     void setScene(const Scene &s) {
@@ -470,7 +470,7 @@ struct Renderer : Api {
         VKTRY(vkCreateFramebuffer(dev, &ci, nullptr, &f));
     }
     void pipelines() {
-        auto build = [&](auto &vs, const char *entry, bool light) {
+        auto build = [&](auto &vs, const char *entry, bool light, bool overlay = false) {
             VkPipelineShaderStageCreateInfo stage[2]{};
             auto shader = [&](int j, auto &data, const char *name) {
                 VkShaderModuleCreateInfo m{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -482,7 +482,9 @@ struct Renderer : Api {
                 VKTRY(vkCreateShaderModule(dev, &m, nullptr, &stage[j].module));
             };
             shader(0, vs, entry);
-            if (!light)
+            if (overlay)
+                shader(1, handlePS, "handlePS");
+            else if (!light)
                 shader(1, scenePS, "scenePS");
             VkVertexInputBindingDescription bindings[] = {
                 {0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX},
@@ -498,6 +500,11 @@ struct Renderer : Api {
             vi.pVertexBindingDescriptions = bindings;
             vi.vertexAttributeDescriptionCount = light ? 6 : 8;
             vi.pVertexAttributeDescriptions = attr;
+            if (overlay) {
+                attr[1] = attr[7];
+                vi.vertexAttributeDescriptionCount = 2;
+                vi.vertexBindingDescriptionCount = 1;
+            }
             VkPipelineInputAssemblyStateCreateInfo input{
                 VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
             input.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -512,7 +519,7 @@ struct Renderer : Api {
             ms.rasterizationSamples = light ? VK_SAMPLE_COUNT_1_BIT : samples;
             VkPipelineDepthStencilStateCreateInfo depthState{
                 VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-            depthState.depthTestEnable = depthState.depthWriteEnable = VK_TRUE;
+            depthState.depthTestEnable = depthState.depthWriteEnable = overlay ? VK_FALSE : VK_TRUE;
             depthState.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
             VkPipelineColorBlendAttachmentState colorWrite{};
             colorWrite.colorWriteMask = 15;
@@ -540,7 +547,9 @@ struct Renderer : Api {
             ci.pColorBlendState = &blend;
             ci.pDynamicState = &dyn;
             auto result = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &ci, nullptr,
-                                                    light ? &shadowPipe : &pipeline);
+                                                    overlay ? &handlePipe
+                                                    : light ? &shadowPipe
+                                                            : &pipeline);
             for (auto &s : stage)
                 if (s.module)
                     vkDestroyShaderModule(dev, s.module, nullptr);
@@ -548,6 +557,7 @@ struct Renderer : Api {
         };
         build(shadowVS, "shadowVS", true);
         build(sceneVS, "sceneVS", false);
+        build(handleVS, "handleVS", false, true);
     }
     void release(Image &a) {
         vkDestroyImageView(dev, a.view, nullptr);
@@ -583,6 +593,7 @@ struct Renderer : Api {
             vkDestroySemaphore(dev, ready, nullptr);
 #endif
             vkDestroyCommandPool(dev, pool, nullptr);
+            vkDestroyPipeline(dev, handlePipe, nullptr);
             vkDestroyPipeline(dev, pipeline, nullptr);
             vkDestroyPipeline(dev, shadowPipe, nullptr);
             vkDestroyPipelineLayout(dev, layout, nullptr);
@@ -593,6 +604,7 @@ struct Renderer : Api {
             vkDestroyRenderPass(dev, shadow, nullptr);
             vkDestroyRenderPass(dev, lit, nullptr);
             release(map);
+            release(handles);
             release(vertices);
             release(instances);
             vkDestroyDevice(dev, nullptr);
@@ -663,7 +675,7 @@ struct Renderer : Api {
             framebuffer(frame, lit, size, {depth.view, color.view});
     }
     uint64_t presented = 0;
-    vector<unsigned char> render(const State &s, bool capture) {
+    vector<unsigned char> render(const State &s, bool capture, const vector<Vertex> &overlay = {}) {
         uint32_t index = 0;
 #ifdef _WIN32
         if (swap) {
@@ -683,6 +695,17 @@ struct Renderer : Api {
         const size_t bytes = size_t(size.width) * size.height * 4;
         if (capture && !readback.id)
             buffer(readback, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        if (!overlay.empty()) {
+            constexpr size_t capacity = 65536;
+            check(overlay.size() <= capacity, "Too many editor vertices");
+            if (!handles.id)
+                buffer(handles, capacity * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+            void *dst;
+            auto n = sizeof(Vertex) * overlay.size();
+            VKTRY(vkMapMemory(dev, handles.mem, 0, n, 0, &dst));
+            std::memcpy(dst, overlay.data(), n);
+            vkUnmapMemory(dev, handles.mem);
+        }
         auto p = constants(s, size.width, size.height);
         VKTRY(vkResetCommandBuffer(cmd, 0));
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -715,6 +738,11 @@ struct Renderer : Api {
                 auto &section = objects[i].part;
                 if (!light || section.shadow)
                     vkCmdDraw(cmd, section.count, 1, section.start, i);
+            }
+            if (!light && !overlay.empty()) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, handlePipe);
+                vkCmdBindVertexBuffers(cmd, 0, 1, &handles.id, &offset);
+                vkCmdDraw(cmd, uint32_t(overlay.size()), 1, 0, 0);
             }
             vkCmdEndRenderPass(cmd);
         }

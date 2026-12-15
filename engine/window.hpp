@@ -12,7 +12,62 @@ struct Window : Inspector {
     bool open = true, play = true, shot = false;
     int preset = 0;
     Navigation navigation;
-    uint64_t presented = 0;
+    Manipulation drag;
+    int downX = 0, downY = 0, dragX = 0, dragY = 0;
+    bool pending = false, click = false;
+    uint64_t presented = 0, dragFrame = 0;
+    Navigation::Clock::time_point dragStart{};
+    void preview() {
+        if (pending && drag.active()) {
+            drag.preview(s, float(dragX), float(dragY));
+            pending = false;
+        }
+    }
+    void endEdit(bool accept) {
+        if (!drag.active())
+            return;
+        if (accept)
+            preview();
+        pending = false;
+        bool changed = drag.finish(s, accept);
+        if (GetCapture() == canvas)
+            ReleaseCapture();
+        auto now = Navigation::Clock::now();
+        double seconds = std::chrono::duration<double>(now - dragStart).count();
+        if (changed && seconds >= .75 && presented > dragFrame) {
+            std::wostringstream report;
+            report << L"Last edit   " << std::fixed << std::setprecision(1)
+                   << (presented - dragFrame) / seconds << L" FPS   /   " << seconds << L" s";
+            lastDrag = report.str();
+            expires = now + std::chrono::seconds(15);
+        }
+        note = changed ? L"Transform applied  /  Ctrl+Z to undo" : L"Transform canceled";
+        InvalidateRect(top, nullptr, FALSE);
+        if (accept && !drag.error.empty())
+            MessageBoxA(top, drag.error.c_str(), "Transform canceled", MB_ICONWARNING);
+    }
+    void pointer(int mx, int my) {
+        if (drag.active()) {
+            dragX = mx;
+            dragY = my;
+            pending = true;
+            return;
+        }
+        if (!navigation.active())
+            return;
+        if (click && std::abs(mx - downX) < 4 && std::abs(my - downY) < 4)
+            return;
+        click = false;
+        navigation.move(s, mx, my, presented, Navigation::Clock::now());
+    }
+    static bool shift() { return (GetKeyState(VK_SHIFT) & 0x8000) != 0; }
+    void picked(bool scrollToSelection = true) {
+        if (scrollToSelection)
+            reveal();
+        note = s.current.selected == "-" ? L"Selection cleared"
+                                         : L"Selected  /  " + wide(s.current.selected);
+        InvalidateRect(top, nullptr, FALSE);
+    }
     wstring lastDrag;
     Navigation::Clock::time_point expires{};
     wstring device = L"Starting Vulkan", stats;
@@ -28,6 +83,15 @@ struct Window : Inspector {
         using namespace ui;
         txt(dc, 16, h - 28, device, 14, mint, 500, std::min(300, w - 590), true);
         txt(dc, w - 576, h - 28, stats, 14, white, 500, 238, true);
+        if (drag.active()) {
+            auto str = tools.tool == Tool::Move     ? scalar(drag.value, 4) + L" m"
+                       : tools.tool == Tool::Rotate ? scalar(drag.value, 4) + L" degrees"
+                                                    : scalar(1 + drag.value, 4) + L"x";
+            txt(dc, w - 325, h - 28,
+                drag.error.empty() ? str + L"    /    Esc cancels" : L"Outside limits  /  Esc cancels",
+                14, mint, 500, 320);
+            return;
+        }
         bool show = Navigation::Clock::now() < expires;
         txt(dc, w - 325, h - 28,
             show ? lastDrag : L"Left drag  Orbit     Right drag  Pan     Wheel  Zoom", 14,
@@ -76,7 +140,7 @@ struct Window : Inspector {
             fill(dc, 0, 0, 5, header, mint);
             txt(dc, 19, 14, L"Meridian", 23, white, 650);
             if (start(w) > 270)
-                txt(dc, 137, 21, L"VULKAN / 0.5.1", 14, mint, 600, 130, true);
+                txt(dc, 137, 21, L"VULKAN / 0.5.2", 14, mint, 600, 130, true);
             auto &a = s.current.camera;
             wstring labels[] = {panelOn ? L"Scene  <" : L"Scene  >",
                                 L"Camera",
@@ -161,7 +225,21 @@ struct Window : Inspector {
         auto &sc = s.current;
         if (id.empty())
             id = sc.selected;
-        if (code == OpenFile)
+        if (code >= PickTool && code <= ScaleTool) {
+            tools.selectOnly = code == PickTool;
+            if (!tools.selectOnly)
+                tools.tool = Tool(code - MoveTool);
+            note = tools.selectOnly ? L"Click to pick  /  Shift adds or removes"
+                                    : L"Drag a handle  /  Esc cancels";
+        } else if (code == SpaceTool)
+            tools.local = !tools.local;
+        else if (code == SnapTool)
+            tools.snap = !tools.snap;
+        else if (code == AlignTool) {
+            play = false;
+            s.apply("selection.grid 0.5");
+            note = L"Selection pivot aligned to world grid";
+        } else if (code == OpenFile)
             load();
         else if (code == SaveFile) {
             play = false;
@@ -186,8 +264,8 @@ struct Window : Inspector {
             }
         } else if (id != "-" && sc.has(id)) {
             if (code == Select) {
-                s.apply("entity.select " + id, false);
-                note = L"Selected  /  " + wide(id);
+                s.apply((shift() ? "selection.toggle " : "entity.select ") + id, false);
+                picked(false);
             }
             if (code == Expand) {
                 if (!folded.erase(id))
@@ -211,22 +289,22 @@ struct Window : Inspector {
                 note = L"Camera centered on pivot";
             }
             if (code == Copy) {
-                auto pos = sc.at(id).tr.position;
-                pos.x += pos.x <= 234 ? (sc.at(id).shape == "group" ? 16 : 2) : -16;
+                play = false;
                 auto fresh = nextId();
-                s.patch("entity.clone " + id + " " + fresh + "\nentity.position " + fresh + " " +
-                        vec(pos));
+                s.apply("selection.copy " + fresh + " 2 0 0");
                 reveal();
-                note = L"Duplicated  /  " + wide(fresh);
+                note = L"Duplicated  /  Moved copies 2 m along X";
             }
             if (code == Remove) {
-                auto message = L"Delete " + wide(sc.at(id).name) + L" and all its children? (" +
-                               std::to_wstring(sc.order(id).size()) + L" entities)";
+                size_t count = 0;
+                for (auto &root : sc.roots())
+                    count += sc.order(root).size();
+                auto message =
+                    L"Delete the selection and its children? (" + std::to_wstring(count) + L" entities)";
                 if (MessageBoxW(top, message.c_str(), L"Meridian",
                                 MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES) {
-                    s.apply("entity.remove " + id);
+                    s.apply("selection.remove");
                     note = L"Deleted  /  Undo to restore";
-                    reveal();
                 }
             }
         }
@@ -236,6 +314,22 @@ struct Window : Inspector {
     void key(int k) {
         auto &a = s.current.camera;
         if (GetKeyState(VK_CONTROL) & 0x8000) {
+            if (k == 'N') {
+                if (!dirty() ||
+                    MessageBoxW(top, L"Start an empty scene? Save a copy first to keep unsaved work.",
+                                L"New scene", MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDOK) {
+                    s.read("DSCENE 1\nscene.empty\ncamera.set 26 20 13 44\ncamera.target 0 1 "
+                           "0\ngrid.set 1\nlight.set 1\nscene.end\n");
+                    saved = s.current.fingerprint();
+                    panelOn = true;
+                    play = false;
+                    tools = {};
+                    scroll = 0;
+                    folded.clear();
+                    note = L"Empty scene  /  Choose + Add";
+                    layout();
+                }
+            }
             if (k == 'S')
                 act(SaveFile);
             if (k == 'O')
@@ -248,8 +342,18 @@ struct Window : Inspector {
                 act(Copy);
             return;
         }
-        if (k == VK_ESCAPE)
-            close();
+        if (k == VK_ESCAPE || k == 'Q')
+            act(PickTool);
+        if (k == 'W')
+            act(MoveTool);
+        if (k == 'E')
+            act(RotateTool);
+        if (k == 'R')
+            act(ScaleTool);
+        if (k == 'X')
+            act(SpaceTool);
+        if (k == 'S')
+            act(SnapTool);
         if (k == VK_DELETE)
             act(Remove);
         if (k == VK_RETURN)
@@ -280,7 +384,7 @@ struct Window : Inspector {
             s.apply("mode.set " + std::to_string((a.mode + 1) % 3));
         if (k == 'G')
             s.apply("grid.set " + std::to_string(!a.grid));
-        if (k == 'R') {
+        if (k == VK_HOME) {
             s.apply("reset");
             preset = 0;
         }
@@ -318,6 +422,7 @@ struct Window : Inspector {
         bool child = bool(GetWindowLongPtrW(win, GWL_STYLE) & WS_CHILD);
         switch (msg) {
         case WM_CLOSE:
+            endEdit(false);
             close();
             return 0;
         case WM_GETMINMAXINFO:
@@ -327,6 +432,8 @@ struct Window : Inspector {
             }
             break;
         case WM_SIZE:
+            if (!child && canvas)
+                endEdit(false);
             if (!child && canvas && k != SIZE_MINIMIZED) {
                 MoveWindow(canvas, 0, header, canvasWidth(LOWORD(p)),
                            std::max(1, int(HIWORD(p)) - header - footer), TRUE);
@@ -343,6 +450,11 @@ struct Window : Inspector {
             return 0;
         case WM_KEYDOWN:
             if (!(p & (1LL << 30))) {
+                if (drag.active()) {
+                    if (k == VK_ESCAPE)
+                        endEdit(false);
+                    return 0;
+                }
                 if (k != VK_SHIFT && k != VK_CONTROL && k != VK_MENU)
                     finishDrag();
                 key(int(k));
@@ -353,6 +465,28 @@ struct Window : Inspector {
             if (child) {
                 finishDrag();
                 SetFocus(top);
+                if (drag.active()) {
+                    endEdit(false);
+                    return 0;
+                }
+                downX = mx;
+                downY = my;
+                click = msg == WM_LBUTTONDOWN && panelOn;
+                if (click && !tools.selectOnly && !shift()) {
+                    RECT r;
+                    GetClientRect(canvas, &r);
+                    auto grip = Overlay(s.current, r.right, r.bottom, tools).hit(float(mx), float(my));
+                    if (grip.index >= 0) {
+                        play = false;
+                        click = false;
+                        drag.begin(s.current, grip, tools, float(mx), float(my));
+                        dragFrame = presented;
+                        dragStart = Navigation::Clock::now();
+                        SetCapture(canvas);
+                        InvalidateRect(top, nullptr, FALSE);
+                        return 0;
+                    }
+                }
                 SetCapture(canvas);
                 navigation.begin(msg == WM_LBUTTONDOWN ? Gesture::Orbit : Gesture::Pan, mx, my);
             } else if (msg == WM_LBUTTONDOWN && my >= 13 && my < 47) {
@@ -372,20 +506,40 @@ struct Window : Inspector {
             return 0;
         case WM_CAPTURECHANGED:
         case WM_CANCELMODE:
+            endEdit(false);
             finishDrag();
             return 0;
         case WM_LBUTTONUP:
         case WM_RBUTTONUP:
+            if (drag.active() && msg == WM_LBUTTONUP) {
+                pointer(mx, my);
+                endEdit(true);
+                return 0;
+            }
             if (navigation.kind == (msg == WM_LBUTTONUP ? Gesture::Orbit : Gesture::Pan)) {
-                navigation.move(s, mx, my, presented, Navigation::Clock::now());
+                pointer(mx, my);
+                bool select = click;
                 finishDrag();
+                if (select) {
+                    RECT r;
+                    GetClientRect(canvas, &r);
+                    if (PtInRect(&r, POINT{mx, my})) {
+                        s.apply("selection.pick " + std::to_string(r.right) + " " +
+                                    std::to_string(r.bottom) + " " + std::to_string(mx) + " " +
+                                    std::to_string(my) + (shift() ? " toggle" : " replace"),
+                                false);
+                        picked();
+                    }
+                }
             }
             return 0;
         case WM_MOUSEMOVE:
-            if (child && navigation.active())
-                navigation.move(s, mx, my, presented, Navigation::Clock::now());
+            if (child)
+                pointer(mx, my);
             return 0;
         case WM_MOUSEWHEEL: {
+            if (drag.active() || navigation.active())
+                return 0;
             POINT pos{mx, my};
             ScreenToClient(top, &pos);
             RECT client;
@@ -415,7 +569,7 @@ struct Window : Inspector {
         int w = std::min<int>(1520, desktop.right - desktop.left - 32),
             h = std::min<int>(854, desktop.bottom - desktop.top - 36);
         top =
-            CreateWindowW(wc.lpszClassName, L"DAEDALUS Studio 0.5.1 HF1    /    Meridian",
+            CreateWindowW(wc.lpszClassName, L"DAEDALUS Studio 0.5.2    /    Meridian",
                           WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, (desktop.left + desktop.right - w) / 2,
                           (desktop.top + desktop.bottom - h) / 2, w, h, nullptr, nullptr, inst, this);
         check(top, "Cannot create viewport");
@@ -476,13 +630,17 @@ struct Window : Inspector {
                     s.apply("time.set " + std::to_string(std::fmod(
                                               s.current.camera.time + std::min(dt, .1f), 86400.f)),
                             false);
+                preview();
                 if (rendered != s.revision ||
                     (s.current.animated() && poseTime != s.current.camera.time)) {
                     poseTime = s.current.camera.time;
                     r.setScene(s.current);
                     rendered = s.revision;
                 }
-                auto pix = r.render(s.current.camera, shot);
+                vector<Vertex> handles;
+                if (panelOn && !shot && !navigation.active())
+                    handles = Overlay(s.current, rc.right, rc.bottom, tools, drag.grip.index).vertices;
+                auto pix = r.render(s.current.camera, shot, handles);
                 presented = r.presented;
                 if (shot && !pix.empty()) {
                     shot = false;
