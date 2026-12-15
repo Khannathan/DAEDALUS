@@ -1,0 +1,16 @@
+/build*/
+/out/
+/runs/
+/.cache/
+/.vs/
+**/*.exe
+*.o
+*.obj
+*.pdb
+*.user
+.env*
+/local/
+/docs/
+/internal/
+*.bundle
+*.zip

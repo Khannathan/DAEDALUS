@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DAEDALUS Switchyard comparison v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema","project","run","commit","referenceSource","tool","environment","tickHz","verdict","sha256"],
+  "properties": {
+    "schema":{"const":1},
+    "project":{"const":"switchyard"},
+    "run":{"type":"string","pattern":"^[0-9]{8}-[0-9]{6}-[0-9]{3}$"},
+    "commit":{"type":"string","pattern":"^[0-9a-f]{40}$"},
+    "referenceSource":{"type":"string","pattern":"^[0-9a-f]{40}$"},
+    "tool":{"const":"DAEDALUS 0.1.0"},
+    "environment":{"const":"win64"},
+    "tickHz":{"const":120},
+    "verdict":{"enum":["pass","fail"]},
+    "sha256":{
+      "type":"object","maxProperties":9,
+      "required":["candidate.exe","fixture.exe","route.txt","before/results.tsv","before/events.csv","before/gate.bmp","after/results.tsv","after/events.csv","after/gate.bmp"],
+      "additionalProperties":{"type":"string","pattern":"^[0-9a-f]{64}$"}
+    }
+  }
+}
