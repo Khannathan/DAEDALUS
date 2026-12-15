@@ -10,6 +10,7 @@ EvidenceChecks.exe "%CHECK%" || goto error
 IndexChecks.exe "source" "%CHECK%\index" || goto error
 MissionChecks.exe || goto error
 ViewportChecks.exe "examples" || goto error
+for %%S in (hierarchy validation persistence animation) do SceneChecks.exe %%S "examples" || goto error
 for %%S in (move errors policy decision create quality) do ContinuityChecks.exe %%S temp || goto error
 HudProbe.exe "%CHECK%\capture" || goto error
 QualityChecks.exe protocol || goto error

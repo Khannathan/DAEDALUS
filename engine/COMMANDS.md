@@ -1,6 +1,6 @@
 # Meridian viewport protocol · DVIEW 1
 
-The desktop viewport and batch runner share the C++ Session in state.hpp. The scene is procedural and read-only. Use this interface from a terminal, Codex or Claude Code. No agent credentials are used by the renderer.
+The desktop viewport and batch runner share the C++ Session in state.hpp. DVIEW changes the view only. Use [scene files and patches](SCENES.md) to edit entities. Use this interface from a terminal, Codex or Claude Code. No agent credentials are used by the renderer.
 
 ## Reproduce a view
 
@@ -18,7 +18,7 @@ Use `--validate INPUT.dview NEW_DIRECTORY` for a dry run with no graphics device
 
 - A successful operation exits 0 with a normalized view.dview and result.json. A render adds a top-down 32-bit frame.bmp. The JSON includes the Vulkan device name, numeric device type, dimensions, sample count, triangle count and an FNV-1a fingerprint of row-major RGBA8 bytes. Compare fingerprints on the same renderer, driver, device and resolution. A matching fingerprint alone cannot judge visual quality.
 - An error exits 1. If the new directory was created and writable, result.json contains ok=false and error. An existing folder is refused before reading the input. Check exit status before consuming any results.
-- F12 pauses the desktop animation, writes the same three artifacts under %LOCALAPPDATA%\DAEDALUS\Captures and opens the new folder. F9 loads a script from defaults and pauses. Use the recorded width and height for exact framing. Preview dimensions follow the current window.
+- F12 pauses the desktop animation, writes the same artifacts plus a full scene and an entity report under %LOCALAPPDATA%\DAEDALUS\Captures and opens the new folder. F9 loads a view from camera defaults and pauses, keeping the current entities. Use the recorded width and height for exact framing. Preview dimensions follow the current window.
 - A script cannot run programs, access other files or change a project. The caller supplies only input and output paths. Check the proposed camera and lighting in Studio before using an agent's capture for an artistic decision.
 
 ## Write a view

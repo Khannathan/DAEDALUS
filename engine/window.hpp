@@ -1,18 +1,18 @@
 #pragma once
-#include "../studio/windows.hpp"
+#include "inspector.hpp"
 #include <windowsx.h>
 #include <commdlg.h>
 #include <shlobj.h>
 namespace view {
 using std::wstring;
-struct Window {
+struct Window : Inspector {
     HWND top{}, canvas{};
-    Session s;
+
     bool open = true, play = true, shot = false, firstMove = false;
     int drag = 0, x = 0, y = 0, preset = 0;
     wstring device = L"Starting Vulkan", stats;
     static constexpr int header = 60, footer = 36;
-    int start(int w) const { return w - 7 * 94 - 12; }
+    int start(int w) const { return w - 8 * 94 - 12; }
     void paint(HWND win) {
         RECT r;
         GetClientRect(win, &r);
@@ -26,10 +26,11 @@ struct Window {
             fill(dc, 0, 0, w, header, panel);
             fill(dc, 0, 0, 5, header, mint);
             txt(dc, 19, 14, L"Meridian", 23, white, 650);
-            if (start(w) > 248)
-                txt(dc, 137, 21, L"VULKAN  /  0.5", 14, mint, 600, 108, true);
-            auto &a = s.current;
-            wstring labels[] = {L"Camera",
+            if (start(w) > 270)
+                txt(dc, 137, 21, L"VULKAN / 0.5.1", 14, mint, 600, 130, true);
+            auto &a = s.current.camera;
+            wstring labels[] = {panelOn ? L"Scene  <" : L"Scene  >",
+                                L"Camera",
                                 a.light == 0   ? L"Sunset"
                                 : a.light == 1 ? L"Day"
                                                : L"Blue hour",
@@ -38,52 +39,183 @@ struct Window {
                                               : L"Light only",
                                 a.grid ? L"Grid on" : L"Grid off",
                                 play ? L"Pause" : L"Play",
-                                L"Load view",
+                                L"Load file",
                                 L"Capture"};
-            for (int i = 0; i < 7; i++) {
+            for (int i = 0; i < 8; i++) {
                 int left = start(w) + 94 * i;
-                fill(dc, left, 13, 87, 34, i == 6 ? mint : rim);
+                fill(dc, left, 13, 87, 34, i == 7 ? mint : i == 0 && panelOn ? RGB(31, 69, 72) : rim);
                 RECT box{left, 13, left + 87, 47};
                 HFONT font = CreateFontW(-15, 0, 0, 0, 550, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                          CLEARTYPE_QUALITY, 0, L"Segoe UI");
                 auto old = SelectObject(dc, font);
                 SetBkMode(dc, TRANSPARENT);
-                SetTextColor(dc, i == 6 ? bg : white);
+                SetTextColor(dc, i == 7 ? bg : i == 0 && panelOn ? mint : white);
                 DrawTextW(dc, labels[i].c_str(), -1, &box, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 SelectObject(dc, old);
                 DeleteObject(font);
             }
+            paintSidebar(dc, w, h);
             txt(dc, 16, h - 28, device, 14, mint, 500, std::min(300, w - 590), true);
             txt(dc, w - 576, h - 28, stats, 14, white, 500, 238, true);
             txt(dc, w - 325, h - 28, L"Left drag  Orbit     Right drag  Pan     Wheel  Zoom", 14, muted,
                 500, 320);
         });
     }
+    int canvasWidth(int w) const { return std::max(1, w - (panelOn ? rail : 0)); }
+    void layout() {
+        RECT r;
+        GetClientRect(top, &r);
+        MoveWindow(canvas, 0, header, canvasWidth(r.right), std::max(1, int(r.bottom) - header - footer),
+                   TRUE);
+        InvalidateRect(top, nullptr, FALSE);
+    }
+    void close() {
+        if (!dirty() ||
+            MessageBoxW(top,
+                        L"Leave without saving the scene edits? Choose No to return and use Save copy.",
+                        L"Unsaved scene", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
+            open = false;
+    }
     void load() {
         wchar_t name[32768] = {};
         auto dir = ui::root() / "examples";
         OPENFILENAMEW of{sizeof(of)};
         of.hwndOwner = top;
-        of.lpstrFilter = L"DAEDALUS views\0*.dview\0\0";
+        of.lpstrFilter =
+            L"DAEDALUS scenes, patches and "
+            L"views\0*.dscene;*.dpatch;*.dview\0Scenes\0*.dscene\0Patches\0*.dpatch\0Views\0*.dview\0\0";
         of.lpstrFile = name;
         of.nMaxFile = 32768;
         of.lpstrInitialDir = dir.c_str();
         of.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
-        if (GetOpenFileNameW(&of)) {
-            Session next;
-            next.load(name);
-            if (s.current != next.current) {
-                Session::push(s.undo, s.current);
-                s.redo.clear();
-                s.current = next.current;
-            }
-            play = false;
-        }
+        if (!GetOpenFileNameW(&of))
+            return;
+        auto data = readScene(name);
+        if (data.starts_with("DSCENE ") && dirty() &&
+            MessageBoxW(top,
+                        L"Open another scene with unsaved changes? Undo can bring back this scene while "
+                        L"the window stays open.",
+                        L"Meridian", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
+            return;
+        s.read(data);
+        if (data.starts_with("DSCENE ")) {
+            saved = s.current.fingerprint();
+            folded = {"signals"};
+            scroll = 0;
+            reveal();
+            note = L"Scene loaded  /  " + std::to_wstring(s.current.nodes.size()) + L" entities";
+        } else if (data.starts_with("DPATCH ")) {
+            reveal();
+            note = L"Patch applied  /  Undo to revert";
+        } else
+            note = L"View loaded  /  Scene preserved";
+        play = false;
     }
+    void act(int code, string id = {}) {
+        auto &sc = s.current;
+        if (id.empty())
+            id = sc.selected;
+        if (code == OpenFile)
+            load();
+        else if (code == SaveFile) {
+            play = false;
+            if (saveAs(top, sc)) {
+                saved = sc.fingerprint();
+                note = L"New scene copy saved";
+            }
+        } else if (code == Undo || code == Redo) {
+            if (!(code == Undo ? s.undo : s.redo).empty()) {
+                s.apply(code == Undo ? "undo" : "redo");
+                play = false;
+                note = code == Undo ? L"Change undone" : L"Change restored";
+                reveal();
+            }
+        } else if (code == Add) {
+            Entity e{nextId(), id, "cube", "New cube", {{0, 1, 0}}};
+            play = false;
+            Properties{s, e, true}.show(top);
+            if (s.current.selected == e.id) {
+                reveal();
+                note = L"Entity added";
+            }
+        } else if (id != "-" && sc.has(id)) {
+            if (code == Select) {
+                s.apply("entity.select " + id, false);
+                note = L"Selected  /  " + wide(id);
+            }
+            if (code == Expand) {
+                if (!folded.erase(id))
+                    folded.insert(id);
+            }
+            if (code == Visibility) {
+                s.apply("entity.visible " + id + (sc.at(id).visible ? " 0" : " 1"));
+                note = L"Visibility changed  /  " + wide(id);
+            }
+            if (code == Edit) {
+                play = false;
+                auto before = s.revision;
+                Properties{s, sc.at(id)}.show(top);
+                if (before != s.revision) {
+                    note = L"Properties applied  /  " + wide(id);
+                    reveal();
+                }
+            }
+            if (code == Focus) {
+                s.apply("entity.frame " + id);
+                note = L"Camera centered on pivot";
+            }
+            if (code == Copy) {
+                auto pos = sc.at(id).tr.position;
+                pos.x += pos.x <= 234 ? (sc.at(id).shape == "group" ? 16 : 2) : -16;
+                auto fresh = nextId();
+                s.patch("entity.clone " + id + " " + fresh + "\nentity.position " + fresh + " " +
+                        vec(pos));
+                reveal();
+                note = L"Duplicated  /  " + wide(fresh);
+            }
+            if (code == Remove) {
+                auto message = L"Delete " + wide(sc.at(id).name) + L" and all its children? (" +
+                               std::to_wstring(sc.order(id).size()) + L" entities)";
+                if (MessageBoxW(top, message.c_str(), L"Meridian",
+                                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES) {
+                    s.apply("entity.remove " + id);
+                    note = L"Deleted  /  Undo to restore";
+                    reveal();
+                }
+            }
+        }
+        InvalidateRect(top, nullptr, FALSE);
+    }
+
     void key(int k) {
-        auto &a = s.current;
+        auto &a = s.current.camera;
+        if (GetKeyState(VK_CONTROL) & 0x8000) {
+            if (k == 'S')
+                act(SaveFile);
+            if (k == 'O')
+                act(OpenFile);
+            if (k == 'Z')
+                act(Undo);
+            if (k == 'Y')
+                act(Redo);
+            if (k == 'D')
+                act(Copy);
+            return;
+        }
         if (k == VK_ESCAPE)
-            open = false;
+            close();
+        if (k == VK_DELETE)
+            act(Remove);
+        if (k == VK_RETURN)
+            act(Edit);
+        if (k == 'F')
+            act(Focus);
+        if (k == 'H')
+            act(Visibility);
+        if (k == VK_F4) {
+            panelOn = !panelOn;
+            layout();
+        }
         if (k == VK_SPACE)
             play = !play;
         if (k == VK_F9)
@@ -105,16 +237,6 @@ struct Window {
         if (k == 'R') {
             s.apply("reset");
             preset = 0;
-        }
-        if (GetKeyState(VK_CONTROL) & 0x8000) {
-            if (k == 'Z' && !s.undo.empty()) {
-                s.apply("undo");
-                play = false;
-            }
-            if (k == 'Y' && !s.redo.empty()) {
-                s.apply("redo");
-                play = false;
-            }
         }
         InvalidateRect(top, nullptr, FALSE);
     }
@@ -150,18 +272,18 @@ struct Window {
         bool child = bool(GetWindowLongPtrW(win, GWL_STYLE) & WS_CHILD);
         switch (msg) {
         case WM_CLOSE:
-            open = false;
+            close();
             return 0;
         case WM_GETMINMAXINFO:
             if (!child) {
-                reinterpret_cast<MINMAXINFO *>(p)->ptMinTrackSize = {840, 460};
+                reinterpret_cast<MINMAXINFO *>(p)->ptMinTrackSize = {978, 615};
                 return 0;
             }
             break;
         case WM_SIZE:
             if (!child && canvas && k != SIZE_MINIMIZED) {
-                MoveWindow(canvas, 0, header, LOWORD(p), std::max(1, int(HIWORD(p)) - header - footer),
-                           TRUE);
+                MoveWindow(canvas, 0, header, canvasWidth(LOWORD(p)),
+                           std::max(1, int(HIWORD(p)) - header - footer), TRUE);
                 InvalidateRect(win, nullptr, FALSE);
             }
             return 0;
@@ -190,9 +312,15 @@ struct Window {
                 RECT r;
                 GetClientRect(top, &r);
                 int d = mx - start(r.right);
-                int keys[] = {'C', 'L', 'M', 'G', VK_SPACE, VK_F9, VK_F12};
-                if (d >= 0 && d < 7 * 94 && d % 94 < 87)
+                int keys[] = {VK_F4, 'C', 'L', 'M', 'G', VK_SPACE, VK_F9, VK_F12};
+                if (d >= 0 && d < 8 * 94 && d % 94 < 87)
                     key(keys[d / 94]);
+            } else if (msg == WM_LBUTTONDOWN && panelOn) {
+                for (auto hit : hits)
+                    if (PtInRect(&hit.bounds, POINT{mx, my})) {
+                        act(hit.code, hit.id);
+                        break;
+                    }
             }
             return 0;
         case WM_CAPTURECHANGED:
@@ -212,21 +340,34 @@ struct Window {
                 y = my;
                 if (!dx && !dy)
                     return 0;
-                float scale = .001f * s.current.radius;
-                auto old = s.current;
+                float scale = .001f * s.current.camera.radius;
+                auto old = s.current.camera;
                 s.apply(
                     drag == 1
                         ? "camera.orbit " + std::to_string(-dx * .29f) + " " + std::to_string(dy * .29f)
                         : "camera.pan " + std::to_string(-dx * scale) + " " + std::to_string(dy * scale),
                     firstMove);
-                if (old != s.current)
+                if (old != s.current.camera) {
+                    InvalidateRect(top, nullptr, FALSE);
                     firstMove = false;
+                }
             }
             return 0;
-        case WM_MOUSEWHEEL:
+        case WM_MOUSEWHEEL: {
+            POINT pos{mx, my};
+            ScreenToClient(top, &pos);
+            RECT client;
+            GetClientRect(top, &client);
+            if (panelOn && pos.x >= client.right - rail) {
+                scroll += GET_WHEEL_DELTA_WPARAM(k) > 0 ? -3 : 3;
+                InvalidateRect(top, nullptr, FALSE);
+                return 0;
+            }
+            InvalidateRect(top, nullptr, FALSE);
             s.apply("camera.zoom " + std::to_string(std::pow(
                                          .88, std::clamp(GET_WHEEL_DELTA_WPARAM(k) / 120., -15., 15.))));
             return 0;
+        }
         }
         return DefWindowProcW(win, msg, k, p);
     }
@@ -240,17 +381,18 @@ struct Window {
         check(RegisterClassW(&wc), "Cannot register viewport");
         RECT desktop{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &desktop, 0);
-        int w = std::min<int>(1320, desktop.right - desktop.left - 32),
+        int w = std::min<int>(1520, desktop.right - desktop.left - 32),
             h = std::min<int>(854, desktop.bottom - desktop.top - 36);
         top =
-            CreateWindowW(wc.lpszClassName, L"DAEDALUS Studio 0.5.0    /    Meridian",
+            CreateWindowW(wc.lpszClassName, L"DAEDALUS Studio 0.5.1    /    Meridian",
                           WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, (desktop.left + desktop.right - w) / 2,
                           (desktop.top + desktop.bottom - h) / 2, w, h, nullptr, nullptr, inst, this);
         check(top, "Cannot create viewport");
         RECT rc;
         GetClientRect(top, &rc);
-        canvas = CreateWindowW(wc.lpszClassName, L"", WS_CHILD | WS_VISIBLE, 0, header, rc.right,
-                               rc.bottom - header - footer, top, nullptr, inst, this);
+        canvas =
+            CreateWindowW(wc.lpszClassName, L"", WS_CHILD | WS_VISIBLE, 0, header, canvasWidth(rc.right),
+                          rc.bottom - header - footer, top, nullptr, inst, this);
         check(canvas, "Cannot create Vulkan canvas");
         ShowWindow(top, SW_SHOW);
         UpdateWindow(top);
@@ -264,6 +406,8 @@ struct Window {
             using Clock = std::chrono::steady_clock;
             auto previous = Clock::now(), sample = previous;
             int frames = 0;
+            uint64_t rendered = s.revision;
+            float poseTime = 0;
             while (open) {
                 MSG m{};
                 while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
@@ -295,10 +439,16 @@ struct Window {
                 float dt = std::chrono::duration<float>(now - previous).count();
                 previous = now;
                 if (play && !shot)
-                    s.apply("time.set " +
-                                std::to_string(std::fmod(s.current.time + std::min(dt, .1f), 86400.f)),
+                    s.apply("time.set " + std::to_string(std::fmod(
+                                              s.current.camera.time + std::min(dt, .1f), 86400.f)),
                             false);
-                auto pix = r.render(s.current, shot);
+                if (rendered != s.revision ||
+                    (s.current.animated() && poseTime != s.current.camera.time)) {
+                    poseTime = s.current.camera.time;
+                    r.setScene(s.current);
+                    rendered = s.revision;
+                }
+                auto pix = r.render(s.current.camera, shot);
                 if (shot && !pix.empty()) {
                     shot = false;
                     play = false;

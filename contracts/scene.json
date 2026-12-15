@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "formats": {
+    "scene": {"header":"DSCENE 1", "initializers":["scene.empty","scene.meridian"], "end":"scene.end"},
+    "patch": {"header":"DPATCH 1", "base":"current scene", "end":"scene.end"},
+    "view": {"header":"DVIEW 1", "catalog":"viewport.json"}
+  },
+  "syntax": "One command per line. Printable ASCII with LF or CRLF. Separate arguments by spaces. Use double quotes for names. Escape double quotes and backslashes with backslash. Empty lines and lines beginning with # are ignored.",
+  "limits": {"fileBytes":262144,"commandBytes":768,"commands":1024,"history":128,"entities":256,"depth":24,"nameLength":48,"idLength":64},
+  "idPattern": "^(?!-$)[A-Za-z0-9_.-]{1,64}$",
+  "rootOrNoSelection": "-",
+  "meshes": ["group","platform","bridge","frame","rotor","dials","lens","coast","cube","column","lantern","tower1","tower2","tower3","tower4","tower5","tower6","tower7","tower8","tower9","tower10","tower11","tower12","tower13"],
+  "lamps": ["inherit","original","amber","mint","violet","red","off"],
+  "bounds": {"position":[-250,250],"rotation":[-3600,3600],"scale":[0.01,50],"spin":[-8,8],"turn":[-360,360],"visible":[0,1]},
+  "commands": {
+    "scene.require": ["revision"],
+    "entity.add": ["id","parent","mesh","quotedName"],
+    "entity.define": ["id","parent","mesh","x","y","z","rx","ry","rz","sx","sy","sz","visible","lamps","spin","quotedName"],
+    "entity.select": ["id"],
+    "entity.frame": ["id"],
+    "entity.clone": ["sourceId","newRootId"],
+    "entity.remove": ["id"],
+    "entity.name": ["id","quotedName"],
+    "entity.parent": ["id","parent"],
+    "entity.mesh": ["id","mesh"],
+    "entity.position": ["id","x","y","z"],
+    "entity.rotation": ["id","rx","ry","rz"],
+    "entity.scale": ["id","sx","sy","sz"],
+    "entity.visible": ["id","visible"],
+    "entity.lamps": ["id","lamps"],
+    "entity.spin": ["id","multiplier"],
+    "entity.turn": ["id","degreesPerSecond"]
+  },
+  "patchHistory": ["undo","redo"],
+  "cli": {
+    "inspect":["--validate","SCENE_OR_VIEW","NEW_DIRECTORY"],
+    "render":["--run","SCENE_OR_VIEW","NEW_DIRECTORY"],
+    "inspectPatch":["--check","SCENE_OR_VIEW","PATCH","NEW_DIRECTORY"],
+    "renderPatch":["--apply","SCENE_OR_VIEW","PATCH","NEW_DIRECTORY"],
+    "renderSize": "Append WIDTH HEIGHT to either render command. See viewport.json for limits.",
+    "successFiles":["scene.dscene","entities.json","view.dview","result.json"],
+    "renderFile":"frame.bmp",
+    "exitCodes":{"success":0,"error":1}
+  }
+}

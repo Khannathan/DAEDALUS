@@ -16,29 +16,43 @@ struct Vertex {
  [[vk::location(1)]] float3 n : NORMAL;
  [[vk::location(2)]] float4 col : COLOR;
  [[vk::location(3)]] float mat : TEXCOORD0;
+ [[vk::location(4)]] float4 ax : TEXCOORD1;
+ [[vk::location(5)]] float4 ay : TEXCOORD2;
+ [[vk::location(6)]] float4 az : TEXCOORD3;
+ [[vk::location(7)]] float4 finishSpin : TEXCOORD4;
 };
 struct Pixel{
  float4 clip:SV_POSITION;
  [[vk::location(0)]] float3 p:TEXCOORD0;
  [[vk::location(1)]] float3 n:TEXCOORD1;
  [[vk::location(2)]] float4 base:TEXCOORD2;
+ [[vk::location(3)]] nointerpolation float3 tint:TEXCOORD3;
+ [[vk::location(4)]] float3 local:TEXCOORD4;
 };
 float2 rotate(float2 p,float a){float s,c;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
 void move(inout Vertex a){
  if(a.mat==5||a.mat==6){
-  a.pos.xy=float2(0,4.75)+rotate(a.pos.xy-float2(0,4.75),cam.time*.19);
-  a.n.xy=rotate(a.n.xy,cam.time*.19);
+  a.pos.xy=float2(0,4.75)+rotate(a.pos.xy-float2(0,4.75),(cam.time*a.finishSpin.w)*.19);
+  a.n.xy=rotate(a.n.xy,(cam.time*a.finishSpin.w)*.19);
  }
  if(a.mat>=7&&a.mat<=9){
-  a.pos.xz=rotate(a.pos.xz,cam.time*-.36);
-  a.n.xz=rotate(a.n.xz,cam.time*-.36);
+  a.pos.xz=rotate(a.pos.xz,(cam.time*a.finishSpin.w)*-.36);
+  a.n.xz=rotate(a.n.xz,(cam.time*a.finishSpin.w)*-.36);
  }
 }
+float3 worldPoint(Vertex a){
+ return a.ax.xyz*a.pos.x+a.ay.xyz*a.pos.y+a.az.xyz*a.pos.z+float3(a.ax.w,a.ay.w,a.az.w);
+}
 float3 lightCoord(float3 p){p.y-=3;return float3(dot(p,cam.u)/19,dot(p,cam.v)/19,.5-dot(p,cam.sun)/70);}
-float4 shadowVS(Vertex a):SV_POSITION{move(a);return float4(lightCoord(a.pos),1);}
+float4 shadowVS(Vertex a):SV_POSITION{move(a);return float4(lightCoord(worldPoint(a)),1);}
 Pixel sceneVS(Vertex a){
  move(a);
  Pixel b;
+ b.local=a.pos;
+ b.tint=a.finishSpin.xyz;
+ a.pos=worldPoint(a);
+ // Cofactors give the inverse transpose up to a positive scalar.
+ a.n=cross(a.ay.xyz,a.az.xyz)*a.n.x+cross(a.az.xyz,a.ax.xyz)*a.n.y+cross(a.ax.xyz,a.ay.xyz)*a.n.z;
  float3 d=a.pos-cam.eye;
  float z=dot(d,cam.forward);
  b.clip=float4(dot(d,cam.right)/(cam.aspect*cam.lens),-dot(d,cam.up)/cam.lens,1.0003*z-.075,z);
@@ -135,15 +149,17 @@ float4 scenePS(Pixel input):SV_TARGET{
     float spec=pow(saturate(dot(n,halfVec)),smoothMetal?104:42);
     c+=sunlight()*(spec*shadow*(smoothMetal?1.7:.38));
     c+=(.023+.23*fres)*lerp(float3(.05,.075,.109),horizon(),saturate(reflection.y*.7+.33));
-    float3 q=p-float3(0,4.75,0);
+    float3 q=input.local-float3(0,4.75,0);
     float l=length(q);
     c+=float3(.11,.81,.88)*(.11+.49*saturate(dot(-q,n)/max(l,.1)))*saturate(1-abs(length(q.xy)-3.59)*1.4)*exp(-abs(q.z)*.95);
     c+=float3(.08,.84,.94)*saturate(dot(-q,n)/max(l,.1))*.98/(l*l+.01);
     if(k==2||k==6||k==7||k==9)c=col*2.58+.09;
     if(k==8)c+=float3(.5,.158,.015)*(.46+.25*sin(cam.time*1.4));
     if(k==7)c=float3(.19,2.82,3.15);
-    if(p.y<.2){
-       float occ=smoothstep(0,.9,length(float2(max(0.,abs(abs(p.x)-3.68)-.74),max(0.,abs(p.z)-1.08))));
+    if(input.tint.x>=0 && (k==2||k==6||k==7||k==9))
+        c=input.tint*2.3+.009;
+    if(input.local.y<.2){
+       float occ=smoothstep(0,.9,length(float2(max(0.,abs(abs(input.local.x)-3.68)-.74),max(0.,abs(input.local.z)-1.08))));
        c*=.45+.55*occ;
     }
    }

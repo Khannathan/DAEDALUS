@@ -1,0 +1,20 @@
+DSCENE 1
+scene.meridian
+entity.clone observatory west
+entity.position observatory 8 0 0
+entity.rotation observatory 0 -16 0
+entity.name observatory "East / Tide"
+entity.lamps observatory mint
+entity.position west -8 0 -2
+entity.rotation west 0 19 0
+entity.name west "West / Ember"
+entity.lamps west amber
+entity.spin west -0.65
+entity.visible signals 0
+entity.select west
+light.set 2
+camera.target 0 2.5 -1
+camera.set -11 8 31 39
+time.set 5.5
+exposure.set 1.2
+scene.end

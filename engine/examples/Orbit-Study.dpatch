@@ -1,0 +1,19 @@
+DPATCH 1
+# Four lamps parented to one rotating hub.
+entity.add halo observatory group "Orbit lights"
+entity.position halo 0 2.6 0
+entity.turn halo 24
+entity.lamps halo amber
+entity.add north halo lantern "North"
+entity.position north 0 0 5.6
+entity.add east halo lantern "East"
+entity.position east 5.6 0 0
+entity.add south halo lantern "South"
+entity.position south 0 0 -5.6
+entity.add west-light halo lantern "West"
+entity.position west-light -5.6 0 0
+entity.select halo
+camera.preset 2
+light.set 2
+time.set 3
+scene.end

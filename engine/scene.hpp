@@ -1,5 +1,5 @@
 #pragma once
-#include "state.hpp"
+#include "entities.hpp"
 namespace view {
 // Values are stored in display RGB. The shader performs lighting in linear space.
 enum Kind { Metal, Glass, Lamp, Terrain, Sky, Rotor, Beacon, Heart, Dial, Filament, Stone, Deck };
@@ -12,7 +12,56 @@ static_assert(sizeof(Vertex) == 32);
 constexpr V X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1}, hub{0, 4.75f, 0};
 constexpr uint32_t ice = 0x7afff7, ink = 0x263341, carbon = 0x151f2a, steel = 0x596775, ivory = 0xdedccb,
                    brass = 0xdb7731, gold = 0xffac46, snow = 0xe9eff8;
+struct Section {
+    uint32_t start, count;
+    V pivot;
+    bool shadow;
+};
+struct Instance {
+    V x;
+    float tx;
+    V y;
+    float ty;
+    V z;
+    float tz;
+    V color;
+    float spin;
+};
+static_assert(sizeof(Instance) == 64);
+struct Draw {
+    Section part;
+    Instance instance;
+};
 struct Mesh {
+    std::map<string, Section> sections;
+    uint32_t cursor = 0;
+    void mark(const string &name, V pivot = {}, bool shadow = true) {
+        sections[name] = {cursor, uint32_t(v.size()) - cursor, pivot, shadow};
+        cursor = uint32_t(v.size());
+    }
+    static vector<Draw> assemble(const Scene &s, const std::map<string, Section> &parts) {
+        auto world = s.resolve();
+        vector<Draw> items;
+        for (auto &id : s.order()) {
+            auto &e = s.at(id);
+            auto &w = world.at(id);
+            if (!w.visible || e.shape == "group")
+                continue;
+            auto part = parts.at(e.shape);
+            auto &m = w.matrix;
+            V d = m.p - m.direction(part.pivot);
+            V tint = w.lamps == "amber"    ? V{1, .47f, .055f}
+                     : w.lamps == "mint"   ? V{.08f, 1, .73f}
+                     : w.lamps == "violet" ? V{.7f, .28f, 1}
+                     : w.lamps == "red"    ? V{1, .06f, .02f}
+                     : w.lamps == "off"    ? V{}
+                                           : V{-1, -1, -1};
+            items.push_back({part, {m.x, d.x, m.y, d.y, m.z, d.z, tint, w.speed}});
+        }
+        items.push_back({parts.at("sky"), {{1, 0, 0}, 0, {0, 1, 0}, 0, {0, 0, 1}, 0, {-1, -1, -1}, 1}});
+        return items;
+    }
+
     vector<Vertex> v;
     uint32_t shadowCount = 0, skyStart = 0;
     static uint32_t rgb(uint32_t col, float k = 1) {
@@ -102,6 +151,7 @@ struct Mesh {
             for (int i = 0; i < 7; i++)
                 box({x - .39f + i * .13f, 1.23f, 1.07f}, {.071f, .28f, .05f}, carbon);
         }
+        mark("platform");
         // Approach bridge with inset treads and suspended safety lines.
         for (int j = 0; j < 12; j++) {
             float z = 5.1f + j * 1.19f;
@@ -164,6 +214,7 @@ struct Mesh {
                 }
             }
         }
+        mark("frame", hub);
         for (int j = 0; j < 6; ++j) {
             float a = j * pi / 3;
             arc(hub, X, Y, 3.42f, 3.58f, .18f, a, .938f, 30, brass, Rotor);
@@ -175,11 +226,13 @@ struct Mesh {
                       n % 5 ? ink : ivory, Rotor);
             }
         }
+        mark("rotor", hub);
         for (int i : {1, -1}) {
             V d = unit(X * .48f + Z * (i * .87f));
             arc(hub, d, Y, 2.64f, 2.72f, .038f, 0, 2 * pi, 128, ivory, Dial);
             arc(hub, d, Y, 2.6f, 2.635f, .04f, 0, 2 * pi, 128, ice, Filament);
         }
+        mark("dials", hub);
         // A faceted suspended lens. Small gaps expose the inner illumination.
         for (int i = 0; i < 6; i++) {
             auto r = [](float a) { return X * std::cos(a) + Z * std::sin(a); };
@@ -221,8 +274,7 @@ struct Mesh {
     }
     void stations() {
         for (int j = 0; j < 13; j++) {
-            float a = 2 * pi * j / 13 + .68f, r = 16 + (j % 3) * 3;
-            auto p = V{r * std::cos(a), (j == 8 ? -4.f : -2.f + (j * 5 % 7) * .71f), r * std::sin(a)};
+            auto p = signalPosition(j);
             float w = 1 + (j % 3) * .3f;
             box(p - Y * 5, {w, 10, w}, ink);
             box(p - Y * .75f, {w + .14f, 1.f, w + .14f}, ivory);
@@ -234,17 +286,30 @@ struct Mesh {
                 for (int i = 0; i < 3; i++)
                     box(p + Y * (1.7f + i * .4f), {.75f, .082f, .082f}, ivory);
             }
+            mark(tower(j), p);
         }
     }
     Mesh() {
         v.reserve(230000);
         base();
+        mark("bridge", {0, 0, 4.5f});
         instrument();
+        mark("lens", hub);
         stations();
+        box({}, one, ivory);
+        mark("cube");
+        disk({}, .5f, 1, steel);
+        mark("column");
+        disk({}, .32f, .56f, ice, Lamp);
+        for (float y : {-.32f, .32f})
+            disk({0, y, 0}, .38f, .1f, brass);
+        mark("lantern");
         shadowCount = uint32_t(v.size());
         landscape();
+        mark("coast", {}, false);
         skyStart = uint32_t(v.size());
         triangle({-1, -1, 0}, {3, -1, 0}, {-1, 3, 0}, snow, Sky);
+        mark("sky", {}, false);
     }
 };
 } // namespace view

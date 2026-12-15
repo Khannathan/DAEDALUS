@@ -169,11 +169,30 @@ struct Renderer : Api {
     VkFramebuffer frame{}, sunMap{};
     VkPipeline pipeline{}, shadowPipe{};
     Image depth, msaa, color, map;
-    Buffer vertices, readback;
+    Buffer vertices, readback, instances;
+    std::map<string, Section> parts;
+    vector<Draw> objects;
+    void setScene(const Scene &s) {
+        auto items = Mesh::assemble(s, parts);
+        uint32_t total = 0;
+        vector<Instance> data;
+        for (auto &item : items) {
+            data.push_back(item.instance);
+            total += item.part.count;
+        }
+        void *dst;
+        const auto bytes = data.size() * sizeof(Instance);
+        // Each render waits for completion. The buffer is idle between frames.
+        VKTRY(vkMapMemory(dev, instances.mem, 0, bytes, 0, &dst));
+        std::memcpy(dst, data.data(), bytes);
+        vkUnmapMemory(dev, instances.mem);
+        vertexCount = total;
+        objects = std::move(items);
+    }
     VkFormat rgba = VK_FORMAT_R8G8B8A8_UNORM, depthFmt = VK_FORMAT_D32_SFLOAT;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     VkExtent2D size{};
-    uint32_t vertexCount{}, casters{}, sky{};
+    uint32_t vertexCount{};
 #ifdef _WIN32
     VkSurfaceKHR surface{};
     VkSwapchainKHR swap{};
@@ -276,10 +295,10 @@ struct Renderer : Api {
         ai.commandBufferCount = 1;
         ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         VKTRY(vkAllocateCommandBuffers(dev, &ai, &cmd));
-        vertexCount = uint32_t(mesh.v.size());
-        casters = mesh.shadowCount;
-        sky = mesh.skyStart;
-        size_t bytes = sizeof(Vertex) * vertexCount;
+        parts = mesh.sections;
+        buffer(instances, (entityLimit + 1) * sizeof(Instance), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        setScene(Scene::meridian());
+        size_t bytes = sizeof(Vertex) * mesh.v.size();
         buffer(vertices, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
         void *dst;
         VKTRY(vkMapMemory(dev, vertices.mem, 0, bytes, 0, &dst));
@@ -465,18 +484,19 @@ struct Renderer : Api {
             shader(0, vs, entry);
             if (!light)
                 shader(1, scenePS, "scenePS");
-            VkVertexInputBindingDescription binding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
-            VkVertexInputAttributeDescription attr[] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
-                                                        {1, 0, VK_FORMAT_R32G32B32_SFLOAT, 12},
-                                                        {2, 0, VK_FORMAT_R8G8B8A8_UNORM, 24},
-                                                        {3, 0, VK_FORMAT_R32_SFLOAT, 28}};
-            if (light)
-                attr[1] = attr[3];
+            VkVertexInputBindingDescription bindings[] = {
+                {0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX},
+                {1, sizeof(Instance), VK_VERTEX_INPUT_RATE_INSTANCE}};
+            VkVertexInputAttributeDescription attr[] = {
+                {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},     {3, 0, VK_FORMAT_R32_SFLOAT, 28},
+                {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0},  {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16},
+                {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 32}, {7, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 48},
+                {1, 0, VK_FORMAT_R32G32B32_SFLOAT, 12},    {2, 0, VK_FORMAT_R8G8B8A8_UNORM, 24}};
             VkPipelineVertexInputStateCreateInfo vi{
                 VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-            vi.vertexBindingDescriptionCount = 1;
-            vi.pVertexBindingDescriptions = &binding;
-            vi.vertexAttributeDescriptionCount = light ? 2 : 4;
+            vi.vertexBindingDescriptionCount = 2;
+            vi.pVertexBindingDescriptions = bindings;
+            vi.vertexAttributeDescriptionCount = light ? 6 : 8;
             vi.pVertexAttributeDescriptions = attr;
             VkPipelineInputAssemblyStateCreateInfo input{
                 VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -574,6 +594,7 @@ struct Renderer : Api {
             vkDestroyRenderPass(dev, lit, nullptr);
             release(map);
             release(vertices);
+            release(instances);
             vkDestroyDevice(dev, nullptr);
         }
 #ifdef _WIN32
@@ -668,6 +689,7 @@ struct Renderer : Api {
         VKTRY(vkBeginCommandBuffer(cmd, &bi));
         VkDeviceSize offset = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &vertices.id, &offset);
+        vkCmdBindVertexBuffers(cmd, 1, 1, &instances.id, &offset);
         for (int light : {1, 0}) {
             VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
             rp.renderPass = light ? shadow : lit;
@@ -688,7 +710,11 @@ struct Renderer : Api {
             if (!light)
                 vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &descriptor,
                                         0, nullptr);
-            vkCmdDraw(cmd, light ? casters : vertexCount, 1, 0, 0);
+            for (uint32_t i = 0; i < objects.size(); i++) {
+                auto &section = objects[i].part;
+                if (!light || section.shadow)
+                    vkCmdDraw(cmd, section.count, 1, section.start, i);
+            }
             vkCmdEndRenderPass(cmd);
         }
         VkSubmitInfo sub{VK_STRUCTURE_TYPE_SUBMIT_INFO};

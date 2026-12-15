@@ -1,4 +1,5 @@
 #include "vk.hpp"
+#include "editor.hpp"
 #include <chrono>
 namespace view {
 using Pixels = vector<unsigned char>;
@@ -17,7 +18,12 @@ void write(const fs::path &file, const string &data) {
     f.close();
     check(bool(f), "Could not save " + file.filename().string());
 }
-void save(const fs::path &dir, const State &s, const Renderer &r, const Pixels &pixels) {
+void snapshot(const fs::path &dir, const Scene &s) {
+    write(dir / "view.dview", s.camera.encode());
+    write(dir / "scene.dscene", s.encode());
+    write(dir / "entities.json", s.report());
+}
+void save(const fs::path &dir, const Scene &s, const Renderer &r, const Pixels &pixels) {
     auto [w, h] = r.size;
     check(pixels.size() == size_t(w) * h * 4, "Incomplete Vulkan frame");
     string bmp = "BM";
@@ -48,7 +54,7 @@ void save(const fs::path &dir, const State &s, const Renderer &r, const Pixels &
             hash = (hash ^ pixels[i + j]) * 1099511628211ull;
     }
     write(dir / "frame.bmp", bmp);
-    write(dir / "view.dview", s.encode());
+    snapshot(dir, s);
     std::ostringstream out;
     out << R"({"version":1,"ok":true,"scene":"Meridian","api":"Vulkan","device":)"
         << quote(r.props.deviceName) << ",\"deviceType\":" << r.props.deviceType << ",\"width\":" << w
@@ -81,24 +87,43 @@ int selftest() {
     r.resize(640, 360);
     s.apply("undo");
     check(a == r.render(s.current, true), "Restore failed");
+    // Exercise the same instance buffer between frames as the live inspector.
+    Editor changes;
+    changes.patch("entity.visible instrument 0");
+    r.setScene(changes.current);
+    check(a != r.render(s.current, true), "Hidden instrument still present");
+    changes.apply("undo");
+    r.setScene(changes.current);
+    check(a == r.render(s.current, true), "Scene undo changed the render");
+    changes.patch("entity.turn instrument 40\ntime.set 1");
+    r.setScene(changes.current);
+    check(a != r.render(s.current, true), "No change from turntable transform");
     std::cout << "Meridian Vulkan PASS on " << r.props.deviceName << " / " << r.samples << " samples\n";
     return 0;
 }
 int batch(const vector<fs::path> &args) try {
     if (args.size() == 1 && args[0] == "--self-test")
         return selftest();
-    bool validate = !args.empty() && args[0] == "--validate";
-    check((args.size() == 3 && (validate || args[0] == "--run")) ||
-              (args.size() == 5 && args[0] == "--run"),
-          "Usage: Viewport --run input.dview NEW_FOLDER [width height] or --validate input.dview "
-          "NEW_FOLDER");
-    auto dir = args[2];
+    bool patch = !args.empty() && (args[0] == "--apply" || args[0] == "--check");
+    bool validate = !args.empty() && (args[0] == "--validate" || args[0] == "--check");
+    size_t index = patch ? 3 : 2;
+    check((args.size() == index + 1 || (args.size() == index + 3 && !validate)) &&
+              (patch || validate || args[0] == "--run"),
+          "Viewport --run|--validate SCENE_OR_VIEW NEW_DIR or --apply|--check SCENE PATCH NEW_DIR. "
+          "Optional width height for rendering.");
+    auto dir = args[index];
     check(fs::create_directory(dir), "Choose an unused output folder");
     try {
-        Session s;
-        s.load(args[1]);
+        Editor editor;
+        auto input = readScene(args[1]);
+        if (input.starts_with("DPATCH "))
+            throw std::runtime_error("Use a scene or view as input");
+        editor.read(input);
+        if (patch)
+            editor.commit(parseScene(readScene(args[2]), editor.current, true));
+        const auto &s = editor.current;
         if (validate) {
-            write(dir / "view.dview", s.current.encode());
+            snapshot(dir, s);
             write(dir / "result.json", "{\"version\":1,\"ok\":true,\"validated\":true}\n");
             return 0;
         }
@@ -109,14 +134,15 @@ int batch(const vector<fs::path> &args) try {
             check(x >= 64 && x <= 8192, "Size outside 64..8192");
             return x;
         };
-        int w = args.size() == 5 ? dimension(args[3]) : 1280,
-            h = args.size() == 5 ? dimension(args[4]) : 720;
+        int w = args.size() == index + 3 ? dimension(args[index + 1]) : 1280,
+            h = args.size() == index + 3 ? dimension(args[index + 2]) : 720;
         check(w * h <= 16777216, "Capture exceeds 16 megapixels");
         Mesh mesh;
         Renderer r;
         r.open(mesh);
+        r.setScene(s);
         r.resize(w, h);
-        save(dir, s.current, r, r.render(s.current, true));
+        save(dir, s, r, r.render(s.camera, true));
         return 0;
     } catch (const std::exception &e) {
         write(dir / "result.json", "{\"version\":1,\"ok\":false,\"error\":" + quote(e.what()) + "}\n");

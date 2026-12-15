@@ -1,0 +1,240 @@
+#pragma once
+#include "entities.hpp"
+namespace view {
+struct Arguments {
+    std::istringstream in;
+    Arguments(const string &line) : in(line) { in.imbue(std::locale::classic()); }
+    string word() {
+        string s;
+        check(bool(in >> s), "Missing argument");
+        return s;
+    }
+    string label() {
+        string s;
+        in >> std::ws;
+        check(in.peek() == '"' && bool(in >> std::quoted(s)), "Expected double-quoted name");
+        return s;
+    }
+    float number() {
+        std::istringstream t(word());
+        t.imbue(std::locale::classic());
+        float a;
+        check(bool(t >> a) && t.eof() && std::isfinite(a), "Expected a finite number");
+        return a;
+    }
+    V xyz() { return {number(), number(), number()}; }
+    bool boolean() {
+        auto t = word();
+        check(t == "0" || t == "1", "Expected 0 or 1");
+        return t == "1";
+    }
+    void finish() {
+        string s;
+        check(!(in >> s), "Unexpected argument " + s);
+    }
+};
+inline void sceneCommand(Scene &s, const string &line) {
+    Arguments args(line);
+    auto op = args.word();
+    if (op == "scene.require") {
+        check(args.word() == s.fingerprint(),
+              "The scene has changed. Inspect it again before applying this patch.");
+    } else if (op == "entity.select") {
+        s.selected = args.word();
+    } else if (op == "entity.add" || op == "entity.define") {
+        Entity e;
+        e.id = args.word();
+        e.parent = args.word();
+        e.shape = args.word();
+        if (op == "entity.define") {
+            e.tr = {args.xyz(), args.xyz(), args.xyz()};
+            e.visible = args.boolean();
+            e.lamps = args.word();
+            e.speed = args.number();
+        }
+        e.name = args.label();
+        s.nodes.push_back(e);
+        s.selected = e.id;
+    } else if (op.starts_with("entity.")) {
+        auto id = args.word();
+        auto &e = s.at(id);
+        if (op == "entity.clone")
+            s.clone(id, args.word());
+        else if (op == "entity.remove") {
+            auto ids = s.order(id);
+            if (s.below(s.selected, id))
+                s.selected = e.parent;
+            std::erase_if(s.nodes,
+                          [&](auto &n) { return std::find(ids.begin(), ids.end(), n.id) != ids.end(); });
+        } else if (op == "entity.name")
+            e.name = args.label();
+        else if (op == "entity.parent")
+            e.parent = args.word();
+        else if (op == "entity.mesh")
+            e.shape = args.word();
+        else if (op == "entity.position")
+            e.tr.position = args.xyz();
+        else if (op == "entity.rotation")
+            e.tr.rotation = args.xyz();
+        else if (op == "entity.scale")
+            e.tr.scale = args.xyz();
+        else if (op == "entity.visible")
+            e.visible = args.boolean();
+        else if (op == "entity.lamps")
+            e.lamps = args.word();
+        else if (op == "entity.spin")
+            e.speed = args.number();
+        else if (op == "entity.turn") {
+            float rate = args.number();
+            if (rate == 0)
+                e.turn.reset();
+            else
+                e.turn = Turntable{rate};
+        } else if (op == "entity.frame") {
+            auto w = s.resolve().at(id);
+            auto t = w.matrix.p;
+            check(std::abs(t.x) <= 30 && t.y >= -5 && t.y <= 25 && std::abs(t.z) <= 30,
+                  "Outside Meridian camera target range");
+            s.camera.target = t;
+            s.camera.radius = std::clamp((e.shape == "group" || e.shape == "platform" ? 19.f : 14.f) *
+                                             std::sqrt(dot(w.matrix.x, w.matrix.x)),
+                                         3.f, 75.f);
+            s.selected = id;
+        } else
+            throw std::runtime_error("Unknown entity command: " + op);
+    } else {
+        Session a;
+        a.current = s.camera;
+        a.apply(line, false);
+        s.camera = a.current;
+        return;
+    }
+    args.finish();
+    s.resolve();
+}
+inline string readScene(const fs::path &p) {
+    check(fs::is_regular_file(p) && fs::file_size(p) <= 262144,
+          "Scene must be a regular file of at most 256 KiB");
+    std::ifstream f(p, std::ios::binary);
+    check(bool(f), "Cannot read file");
+    string data{std::istreambuf_iterator<char>(f), {}};
+    check(data.size() == fs::file_size(p), "Incomplete file");
+    return data;
+}
+// A batch runs against an isolated copy. Only a fully validated batch enters history.
+inline Scene parseScene(const string &text, const Scene &base, bool patch) {
+    check(text.size() <= 262144, "Scene file too large");
+    std::istringstream lines(text);
+    string line;
+    int row = 0, count = 0;
+    Scene s = base;
+    vector<Scene> past, future;
+    bool end = false;
+    while (std::getline(lines, line)) {
+        row++;
+        if (line.ends_with('\r'))
+            line.pop_back();
+        try {
+            if (row == 1) {
+                check(line == (patch ? "DPATCH 1" : "DSCENE 1"), "Incorrect scene format");
+                continue;
+            }
+            if (line.empty() || line[0] == '#')
+                continue;
+            check(!end && line.size() <= 768 && ++count <= 1024,
+                  "Too many commands, oversized line or data after scene.end");
+            check(std::all_of(line.begin(), line.end(),
+                              [](unsigned char c) { return c >= 32 && c <= 126; }),
+                  "Use printable ASCII in scene commands");
+            if (!patch && count == 1) {
+                check(line == "scene.empty" || line == "scene.meridian",
+                      "Expected scene.empty or scene.meridian");
+                s = line == "scene.empty" ? Scene{} : Scene::meridian();
+                continue;
+            }
+            if (line == "scene.end") {
+                end = true;
+                continue;
+            }
+            if (patch && (line == "undo" || line == "redo")) {
+                auto &from = line == "undo" ? past : future;
+                auto &to = line == "undo" ? future : past;
+                check(!from.empty(), "No " + line + " in this patch");
+                to.push_back(std::move(s));
+                s = std::move(from.back());
+                from.pop_back();
+            } else if (patch) {
+                auto before = s;
+                sceneCommand(s, line);
+                if (s != before) {
+                    if (past.size() >= 128)
+                        past.erase(past.begin());
+                    past.push_back(std::move(before));
+                    future.clear();
+                }
+            } else
+                sceneCommand(s, line);
+        } catch (const std::exception &e) {
+            throw std::runtime_error("Line " + std::to_string(row) + " / " + e.what());
+        }
+    }
+    check(end && count >= 2, "Incomplete scene or patch. Expected scene.end");
+    s.resolve();
+    return s;
+}
+struct Editor {
+    Scene current = Scene::meridian();
+    vector<Scene> undo, redo;
+    uint64_t revision = 1;
+    static void push(vector<Scene> &v, const Scene &s) {
+        if (v.size() >= 128)
+            v.erase(v.begin());
+        v.push_back(s);
+    }
+    void commit(Scene next, bool record = true) {
+        if (current == next)
+            return;
+        if (record) {
+            push(undo, current);
+            redo.clear();
+        }
+        if (next.nodes != current.nodes)
+            revision++;
+        current = std::move(next);
+    }
+    void apply(const string &line, bool record = true) {
+        if (line == "undo" || line == "redo") {
+            auto &from = line == "undo" ? undo : redo;
+            auto &to = line == "undo" ? redo : undo;
+            check(!from.empty(), "No " + line + " available");
+            push(to, current);
+            commit(std::move(from.back()), false);
+            from.pop_back();
+            return;
+        }
+        if (!record && !line.starts_with("entity.")) {
+            Session s;
+            s.current = current.camera;
+            s.apply(line, false);
+            current.camera = s.current;
+            return;
+        }
+        auto next = current;
+        sceneCommand(next, line);
+        commit(std::move(next), record);
+    }
+    void patch(const string &commands) {
+        commit(parseScene("DPATCH 1\n" + commands + "\nscene.end\n", current, true));
+    }
+    void read(const string &text) {
+        if (text.starts_with("DVIEW ")) {
+            Session view;
+            view.run(text);
+            auto next = current;
+            next.camera = view.current;
+            commit(std::move(next));
+        } else
+            commit(parseScene(text, current, text.starts_with("DPATCH ")));
+    }
+};
+} // namespace view
