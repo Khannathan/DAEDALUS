@@ -71,7 +71,7 @@ int main(int argc, char **argv) try {
     if (argc == 4 && string(argv[1]) == "rehearse") {
         std::ifstream src(argv[2], std::ios::binary);
         string input((std::istreambuf_iterator<char>(src)), {});
-        auto out = applyEdits({{allowed[0], lf(input)}}, rehearsalEdit());
+        auto out = applyEdits({{allowed[0], lf(input)}, {"QA",""}}, rehearsalEdit());
         std::ofstream file(argv[3], std::ios::binary);
         file << out.at(allowed[0]);
         return file.good() ? 0 : 1;

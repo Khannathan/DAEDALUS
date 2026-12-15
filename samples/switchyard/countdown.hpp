@@ -17,4 +17,8 @@ inline Countdown countdown(const World &world) {
             : t * 4 >= duration ? Band::amber
                                 : Band::red};
 }
+inline bool closingSoon(const World &a) {
+    const int remaining = countdown(a).ticks;
+    return !a.through && remaining > 0 && remaining <= Hz;
+}
 } // namespace yard

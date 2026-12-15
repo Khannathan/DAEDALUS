@@ -1,11 +1,34 @@
-# DAEDALUS Studio 0.4.0 Preview
+# DAEDALUS Studio 0.4.1 Preview
+
+## If you already have a 0.4 project
+
+1. Close the previous Studio and active tasks. Keep your previous installation. Extract this entire ZIP into a separate folder such as `C:\DAEDALUS\Studio-0.4.1`. Launch DAEDALUS.exe as your regular user.
+2. Choose your existing project from the library. If necessary, use **Locate** and select its folder containing project.dls. If asked to launch a preferred older Studio version, choose **No** to stay in 0.4.1. Confirm the accepted ID and approve rebuilding your trusted project. Studio takes a protected snapshot before switching builds. The game source stays at its accepted commit.
+3. Choose **Run QA** in Studio. This builds the accepted game in a fresh task, runs the project's CTest suite and both replays, and builds a separate HUD probe using the new Studio files. It runs locally without an AI session. The active game and current development task remain selected. Allow space for the build and temporary captures.
+4. The **Quality report** opens after capture. Choose **Final second**, then **Reverse**. Expect the warning at 120 ticks and no warning after crossing and reversing. Toggle **Follow** and **Overview**. **Open PNG** opens a full-size image. **Report folder** opens all 22 frames, details, and test rules. Scroll the text panel for measurements. **QA report** on the main window opens the latest completed capture, which can be a mission candidate. Check its revision.
+5. A fault fixture observation at zero ticks is informational. This intentionally bad clock stays open too long at 30 FPS. An older game may still show its warning then. On the normal clock both the warning and bar must clear at closure. Older projects that never had a closing warning report the reduced coverage.
+6. For a local end-to-end demonstration use **Mission Control** and **Rehearse** on a test project. If a completed mission is open, **New objective** returns to the form. The scripted edit adds REHEARSAL and proposes a check for that label. Open **QA report** in Mission Control, then toggle **Accepted** and **Tested** on the same frame. A successful demonstration shows FAIL -> PASS for the new label. Rehearsals cannot be accepted.
+
+## What the report measures
+
+The harness compiles the selected Switchyard source independently of the project build scripts. On Windows it calls the game's draw function and key handler with an offscreen GDI surface. It records 1280 by 720 PNGs for 11 states in two views. The comparison counts RGB pixel changes against a fresh capture of the approved source on the same machine. Intended changes need visual review. Drawing and readback times and peak process memory are diagnostics. They do not measure live input responsiveness, steady-state game FPS or GPU memory.
+
+The fixed checks exercise every remaining tick at 30, 60 and 120 simulated FPS. They also check the gate, HUD bar width and color, amber warning, reversal, reactivation, both reset paths, pause redraw and resume key. Test scenes use controlled starting positions. Live pause timing, readability and visual intent still need a human check. The Linux test adapter records text calls and exercises the game renderer and HUD rectangles. Only Windows rasterizes the actual Win32 text.
+
+For new AI missions, the author supplies one to six declarative CHECK lines before the edits. For example, `CHECK reverse warning 0` or `CHECK closed text Return to the plate`. Studio accepts a limited set of fields and states in qa/spec.hpp. The client has no edit command for the test harness or existing tests. Studio runs proposals on both versions, sends textual evidence to the other reviewer and keeps the PNGs local. A newly passing check receives FAIL -> PASS. A check that already passed receives Coverage only. A failing check returns to the author within the correction budget. An unrelated passing check still needs reviewer judgment.
+
+Acceptance records the proposed checks for later missions in that project. Even exact text becomes a protected requirement, so review it before accepting. Edited evidence or a changed approval blocks acceptance. This preview does not have a test retirement UI. Complete old pending reviews in the original installation or request a fresh correction. Backups include local QA evidence and mission checks. A Git-only publication omits these local records.
+
+If a build or probe stops before the report is ready, inspect the latest local/verification or local/missions logs and local/builds probe logs. A previously completed report may still be available. Only run trusted native code. Process supervision and restricted edit paths do not isolate C++ from your Windows account.
+
+## New projects and 0.3 imports
 
 The Project library keeps Switchyard projects, Git tasks, mission history, evidence and verified backups outside the Studio installation. Use a separate directory for each Studio version. Import and restore work locally without starting an AI session or publishing to GitHub.
 
 ## First run on Windows x64
 
 1. Keep your existing installation intact. Close Studio, Switchyard, Git operations and any clients editing your project. Make a private safety copy of the entire old folder on another drive if possible. The old Git tasks can point back to the original folder.
-2. Extract the entire new ZIP to a separate short path such as `C:\DAEDALUS\Studio-0.4`. Use Git for Windows with relative worktree support (2.56.1 recommended). The included Smoke-Test.cmd exercises a disposable project and checks the sample. Run DAEDALUS.exe as your regular user.
+2. Extract the entire new ZIP to a separate short path such as `C:\DAEDALUS\Studio-0.4.1`. Use Git for Windows with relative worktree support (2.56.1 recommended). The included Smoke-Test.cmd exercises a disposable project and checks the sample. Run DAEDALUS.exe as your regular user.
 3. For a 0.3 project, choose **Import 0.3 project**. Select the extracted 0.3 folder containing DAEDALUS.exe and local. Choose a new project name under `C:\DAEDALUS\Projects` or another writable local folder. Check the full accepted revision and destination in the preview. Cancel if the revision differs from your acceptance record. Allow room for the backup, working copy and a fresh build.
 4. Confirm the import. Studio saves a protected snapshot, checks file hashes, reconnects the copied Git tasks and validates their repository. The library shows the accepted revision separately from the Studio version. Choose **Open project** and approve the rebuild of trusted source. Studio builds the accepted game in a fresh task, runs that revision's tests and compares replays. The game retains its existing source revision when the Studio host changes.
 5. Press **F5**, check your accepted changes and close the game with Escape. Check your mission feedback, task files and previous runs. Click **Projects**, select the protected import snapshot and choose **Restore copy**. Give it a different name. Open the recovery copy, confirm the same revision, rebuild and play it. Use **New Git task** in the recovery copy to check that its new task starts at the accepted commit. Return to the original imported project for development.
@@ -73,7 +96,7 @@ Agent notes, source excerpts and the cached index stay in local/desk under the p
 Clone this repository with Git. The Windows desktop build uses Git metadata to identify the exact source revision. Use CMake 3.20 or newer and a C++20 compiler. On Windows, run the commands from an x64 developer shell with the Windows SDK and Git on PATH.
 
 ```sh
-git clone --branch studio/0.4 https://github.com/Khannathan/DAEDALUS.git
+git clone --branch studio/0.4.1 https://github.com/Khannathan/DAEDALUS.git
 cd DAEDALUS
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel

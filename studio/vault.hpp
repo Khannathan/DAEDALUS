@@ -700,12 +700,83 @@ inline void checkProject(const path &p) {
 inline bool idOK(const string &key) {
     return key.size() == 19 && key.find_first_not_of("0123456789-") == string::npos;
 }
+// Hash the exact report, observations and captures in stable filename order.
+inline string evidenceSeal(const path &dir) {
+    string list;
+    for (auto &[name, e] : scan(dir))
+        list += e.digest + " " + name + "\n";
+    return list;
+}
+inline string qualityProof(const path &d, const path &m, const string &rev) {
+    std::istringstream proof(get(m / "verified.txt"));
+    string value, tag, id, seal, rules, extra;
+    for (int i = 0; i < 7; i++)
+        ensure(bool(proof >> value), "Missing verification record.");
+    if (!(proof >> tag)) {
+        ensure(!fs::exists(m / "qa-v1") && !fs::exists(m / "qa-run"),
+               "Missing QA receipt. Rebuild before accepting.");
+        return {};
+    }
+    ensure(tag == "QA1" && bool(proof >> id >> seal >> rules) && !(proof >> extra) && idOK(id) &&
+               get(m / "qa-run") == id && sha(m / "qa-checks") == rules,
+           "Test plan changed since review.");
+    auto q = d / "quality" / id;
+    ensure(get(q / "revision") == rev && get(q / "verdict") == "PASS" && sha(m / "qa-files") == seal &&
+               evidenceSeal(q) == get(m / "qa-files"),
+           "Report or screenshots changed. Rebuild before accepting.");
+    return "QA1 " + rules + " " + sha(m / "verified.txt");
+}
+inline void reviewProof(const path &m, const string &rev) {
+    ensure(get(m / "qa-review") == rev + " " + sha(m / "verified.txt") + " " + sha(m / "feedback.txt") &&
+               mission::verdict(get(m / "feedback.txt")) != "REQUEST CHANGES",
+           "Review or evidence changed after sign-off.");
+}
+inline string inherited(const path &d) {
+    std::set<string> seen;
+    string rules;
+    auto receipts = d / "decisions";
+    if (fs::is_directory(d / "missions"))
+        for (auto &entry : fs::directory_iterator(d / "missions")) {
+            auto m = entry.path();
+            if (fs::exists(m / "qa-v1") && fs::exists(m / "state") &&
+                mission::State::decode(get(m / "state")).step == mission::Step::accepted)
+                ensure(fs::exists(receipts / (utf(m.filename()) + ".txt")),
+                       "Missing protected approval. Restore a verified copy.");
+        }
+    if (!fs::exists(receipts))
+        return {};
+    for (auto &e : fs::directory_iterator(receipts)) {
+        auto k = utf(e.path().stem());
+        if (!idOK(k) || e.path().extension() != ".txt")
+            continue;
+        auto m = d / "missions" / k;
+        std::istringstream lines(get(e.path()));
+        string line, hash, proof, tag;
+        std::getline(lines, line);
+        std::getline(lines, line);
+        if (!(lines >> tag)) {
+            ensure(!fs::exists(m / "qa-v1"), "Missing protected assertion record.");
+            continue;
+        }
+        ensure(tag == "QA1" && bool(lines >> hash >> proof) && sha(m / "qa-checks") == hash &&
+                   sha(m / "verified.txt") == proof,
+               "Accepted tests changed. Restore a verified copy.");
+        for (auto &r : quality::parse(get(m / "qa-checks")))
+            if (seen.insert(r.line()).second)
+                rules += r.line() + "\n";
+    }
+    return rules;
+}
 inline void beginDecision(const path &d, string key, string build, string run, const mission::State &s) {
     ensure(s.step == mission::Step::accepted && !s.demo && idOK(key) && idOK(build) && idOK(run) &&
                base(d) == s.base,
            "Invalid decision");
     ensure(!fs::exists(d / "accepting"), "Recover the interrupted decision first.");
-    put(d / "accepting", key + " " + build + " " + run + "\n" + s.encode());
+    auto proof = qualityProof(d, d / "missions" / key, s.tip);
+    if (!proof.empty())
+        reviewProof(d / "missions" / key, s.tip);
+    put(d / "accepting",
+        key + " " + build + " " + run + "\n" + s.encode() + (proof.empty() ? "" : "\n" + proof));
 }
 inline void finishDecision(const path &d) {
     if (!fs::exists(d / "accepting"))
@@ -734,6 +805,11 @@ inline void finishDecision(const path &d) {
     ensure(get(d / "builds" / b / "commit") == s.tip &&
                get(m / "verified.txt").starts_with(s.tip + "\n" + b + "\n" + r + "\n"),
            "Missing acceptance evidence.");
+    string sealed;
+    std::getline(in, sealed);
+    if (!sealed.empty())
+        reviewProof(m, s.tip);
+    ensure(qualityProof(d, m, s.tip) == sealed, "QA evidence changed during acceptance.");
     auto receipt = d / "decisions";
     fs::create_directories(receipt);
     put(receipt / (key + ".txt"), record);

@@ -1,6 +1,7 @@
 #pragma once
 #include "mission.hpp"
 #include "desk.hpp"
+#include "quality.hpp"
 #include <functional>
 #include <mutex>
 
@@ -74,7 +75,15 @@ struct Runner {
         log.close();
         publish(line);
     }
-    void save(const State &s) { write(dir / "state", s.encode()); }
+    void save(const State &s) {
+        if (s.step == Step::ready && valid(read(dir / "qa-run"))) {
+            auto verdict = mission::verdict(feedback());
+            require(verdict != "REQUEST CHANGES", L"Independent review did not pass.");
+            write(dir / "qa-review",
+                  s.tip + " " + digest(dir / "verified.txt") + " " + digest(dir / "feedback.txt"));
+        }
+        write(dir / "state", s.encode());
+    }
     void check(const State &s) {
         if (cancel)
             throw Stop{L"Stopped at a checkpoint."};
@@ -90,6 +99,7 @@ struct Runner {
         auto d = folder(name);
         fs::create_directories(d);
         write(d / "goal.txt", objective);
+        write(d / "qa-v1", DAEDALUS_REV);
         attach(name);
         State s{base, base, Step::author, 0, budget, limits, h.pick(route, goal), demo};
         save(s);
@@ -100,7 +110,7 @@ struct Runner {
         return s;
     }
     Sources sources() {
-        Sources src;
+        Sources src{{"QA", ""}};
         for (auto &name : allowed) {
             auto file = tree / name;
             plain(file);
@@ -172,20 +182,29 @@ struct Runner {
         require(old == sources(), L"Source changed while drafting.");
         wstring paths;
         for (auto &[file, text] : next)
-            if (old.at(file) != text)
+            if (file != "QA" && old.at(file) != text)
                 paths += L" " + wide(file);
         note("Saving local candidate / round " + std::to_string(s.repairs + 1));
         for (auto &[file, text] : next)
-            if (old.at(file) != text)
+            if (file != "QA" && old.at(file) != text)
                 write(tree / file, text);
         git(tree, L"-c user.name=DAEDALUS -c user.email=studio@localhost -c commit.gpgsign=false commit "
                   L"--only -m \"Switchyard mission " +
                       wide(key) + L" round " + std::to_wstring(s.repairs + 1) + L"\" --" + paths);
         auto sha = git(tree, L"rev-parse HEAD");
+        write(dir / "qa-checks", next.at("QA"));
+        write(dir / "qa-v1", DAEDALUS_REV);
+        write(dir / "qa-run", "");
         note("Candidate " + sha.substr(0, 10) + " / " + narrow(paths));
         return sha;
     }
-    string verify(const State &s, bool recovery = false) {
+    string verify(const State &s, bool recovery = false, bool solo = false) {
+        auto started = GetTickCount64();
+        if (!recovery) {
+            lab::compareAllowed(tree, s.base, s.tip);
+            if (!solo && !fs::exists(dir / "qa-checks"))
+                return "Add a test with a CHECK line before your FILE edits.";
+        }
         auto bname = id();
         auto b = local() / "builds" / bname;
         plain(b);
@@ -228,20 +247,40 @@ struct Runner {
             write(dir / "restore-status.txt", "Passed " + s.tip + " / run " + test);
             return {};
         }
+        lab::Audit qa;
+        try {
+            qa = lab::measure(s, tree, dir, b, test, clipped(read(log), 2400),
+                              read(d / "after/results.tsv"), solo ? "" : read(dir / "qa-checks"), solo,
+                              publish, started);
+        } catch (const Stop &e) {
+            if (cancel || narrow(e.why).find(" failed (") == string::npos)
+                throw;
+            auto log = b / "test-probe" / "probe.log";
+            if (!fs::exists(log))
+                log = b / "test-probe" / "compile.log";
+            return "QA capture failed. " + narrow(e.why) + "\n" + clipped(read(log), 1500);
+        }
+        check(s);
+        if (!qa.pass())
+            return qa.report;
+        if (solo)
+            return {};
         auto diff =
             git(tree, L"diff --no-color --no-ext-diff " + wide(s.base) + L" HEAD -- samples/switchyard");
         require(!trim(diff).empty(), L"No cumulative change to review.");
         write(dir / "changes.diff", diff);
-        write(dir / "evidence.txt", s.base + " -> " + s.tip + "\n" + clipped(read(log), 2400) +
-                                        "\nReplay FPS, gate ticks, exit tick\n" +
-                                        read(d / "after/results.tsv"));
+        write(dir / "evidence.txt", s.base + " -> " + s.tip + "\n" + qa.report + "\nProposed tests\n" +
+                                        read(dir / "qa-checks"));
         write(dir / "verified.txt", s.tip + "\n" + bname + "\n" + test + "\n" + digest(bin) + "\n" +
                                         digest(d / "run.json") + "\n" + digest(dir / "changes.diff") +
-                                        "\n" + digest(dir / "evidence.txt"));
+                                        "\n" + digest(dir / "evidence.txt") + "\nQA1 " + qa.id + " " +
+                                        digest(dir / "qa-files") + " " + digest(dir / "qa-checks"));
         note("CTest and replay passed / " + test);
         return {};
     }
     string evidence(const State &s) {
+        lab::compareAllowed(tree, s.base, s.tip);
+        vault::qualityProof(local(), dir, s.tip);
         auto txt = read(dir / "evidence.txt");
         require(txt.starts_with(s.base + " -> " + s.tip), L"Review needs new test evidence.");
         auto diff = read(dir / "changes.diff");
@@ -253,6 +292,18 @@ struct Runner {
     void release(State &s, bool approve) {
         check(s);
         require(s.step == Step::ready, L"Review pending.");
+        lab::compareAllowed(tree, s.base, s.tip);
+        auto qa = vault::qualityProof(local(), dir, s.tip);
+        if (approve)
+            require(!qa.empty(), L"Pre-QA candidate. Rebuild through Request changes, or review it in "
+                                 L"its original Studio version.");
+        if (!qa.empty()) {
+            vault::reviewProof(dir, s.tip);
+            auto q = lab::folder(read(dir / "qa-run"));
+            require(vault::inherited(local()) == read(q / "protected.txt") &&
+                        read(dir / "qa-checks") == read(q / "proposed.txt"),
+                    L"QA rules changed. Rebuild the candidate.");
+        }
         std::istringstream file(read(dir / "verified.txt"));
         string rev, buildId, runId, sha, manifestHash, diffHash, proofHash;
         file >> rev >> buildId >> runId >> sha >> manifestHash >> diffHash >> proofHash;
@@ -299,4 +350,20 @@ struct Runner {
         }
     }
 };
+inline void auditAccepted() {
+    auto name = newTask(false, false);
+    Runner r;
+    r.key = name;
+    r.tree = local() / "tasks" / name;
+    r.dir = local() / "verification" / name;
+    fs::create_directories(r.dir);
+    r.publish = [](string) {};
+    auto rev = baseline();
+    State s{rev, rev, Step::build};
+    r.check(s);
+    auto old = read(local() / "last-qa");
+    auto issue = r.verify(s, false, true);
+    if (!issue.empty() && old == read(local() / "last-qa"))
+        throw Stop{L"Build or QA failed. See local/verification. " + unicode(issue.substr(0, 400))};
+}
 } // namespace control

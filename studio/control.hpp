@@ -1,5 +1,6 @@
 #pragma once
 #include "runner.hpp"
+#include "viewer.hpp"
 #include <thread>
 namespace control {
 struct Board {
@@ -45,6 +46,7 @@ struct Board {
                   : open   ? L"Resume"
                            : L"Start mission");
         enable(310, !running);
+        enable(315, !running && open && valid(read(r.dir / "qa-run")));
         enable(311, open && !running && fs::exists(r.dir / "changes.diff"));
         enable(312, ready);
         enable(313, ready && !state.demo);
@@ -116,9 +118,9 @@ struct Board {
             activity += "\nStart with Rehearse to test your local build tools.\n\nLive objectives can "
                         "change the game HUD, simulation and rendering. Each accepted revision stays on "
                         "a local branch.";
-            text(301, L"Show 'Closing soon' in the objective panel during the final second while the "
-                      L"gate is open and the player is still approaching it. Keep the other hints and "
-                      L"the timer unchanged.");
+            text(301, L"Change the closed gate hint after timeout to 'Return to the plate'. Preserve "
+                      L"the initial hint, timer, warning, physics and all other labels. Test the exact "
+                      L"new hint at closure.");
         }
         showLog();
         buttons();
@@ -140,7 +142,8 @@ struct Board {
             require(!a.empty() && !b.empty(), L"Both official clients must be on PATH.");
             if (!confirm(
                     L"Start live work?\n\nYour clients receive the goal, Switchyard source, relevant "
-                    L"logs and diff. The run uses your account limits. Check paid overage settings in "
+                    L"logs, QA measurements and diff. Screenshots stay local. The run uses your account "
+                    L"limits. Check paid overage settings in "
                     L"both clients first.\n\nStudio will compile and run generated code under your "
                     L"Windows account. Only run trusted projects. Local commits only.\n\n" +
                     a.wstring() + L"\n" + b.wstring()))
@@ -247,6 +250,10 @@ struct Board {
             else
                 start(code == 306);
         }
+        if (code == 315 && open) {
+            lab::Viewer{}.show(win, read(r.dir / "qa-run"));
+            return;
+        }
         if (code == 310) {
             auto p = open ? r.dir : missions();
             fs::create_directories(p);
@@ -310,7 +317,7 @@ struct Board {
         stripe(0, 0, 584, 42, panel);
         stripe(0, 0, 4, 42, mint);
         title(15, 10, 220, L"Mission Control", white, 16);
-        title(259, 15, 306, L"DAEDALUS   /   0.4     +     SWITCHYARD", mint, 9);
+        title(259, 15, 306, L"DAEDALUS   /   0.4.1   +     SWITCHYARD", mint, 9);
         stripe(243, 54, 1, 276, rim);
         int active = stage.load();
         const wchar_t *labels[] = {L"Author", L"Build + test", L"Review", L"Director"};
@@ -382,7 +389,7 @@ struct Board {
                 return (INT_PTR)(box ? self->edit : self->base);
             }
             case WM_DRAWITEM:
-                if (k >= 306 && k <= 314) {
+                if (k >= 306 && k <= 315) {
                     self->drawButton(*(DRAWITEMSTRUCT *)l);
                     return TRUE;
                 }

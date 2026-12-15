@@ -2,3 +2,4 @@
 #include "desk.rc"
 #include "control.rc"
 #include "library.rc"
+#include "quality.rc"

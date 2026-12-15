@@ -9,7 +9,11 @@ start "" /wait "Switchyard.exe" --replay "route.txt" "%CHECK%\after" || goto err
 EvidenceChecks.exe "%CHECK%" || goto error
 IndexChecks.exe "source" "%CHECK%\index" || goto error
 MissionChecks.exe || goto error
-for %%S in (move errors policy decision create) do ContinuityChecks.exe %%S temp || goto error
+for %%S in (move errors policy decision create quality) do ContinuityChecks.exe %%S temp || goto error
+HudProbe.exe "%CHECK%\capture" || goto error
+QualityChecks.exe protocol || goto error
+QualityChecks.exe regression "%CHECK%\capture\frames.txt" || goto error
+QualityChecks.exe tamper "%CHECK%\capture\frames.txt" || goto error
 echo PASS - reference reproduced and corrected run passed. Evidence in %CHECK%
 popd
 pause

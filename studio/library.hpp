@@ -592,7 +592,7 @@ struct Library {
         fill(dc, 0, 0, bar.right, bar.bottom, panel);
         fill(dc, 0, 0, 6, bar.bottom, mint);
         title(15, 9, 192, L"Project library", 16, white);
-        title(215, 14, 366, L"DAEDALUS    /    0.4      +      PROJECT CONTINUITY", 9, mint);
+        title(215, 14, 366, L"DAEDALUS    /    0.4.1    +      PROJECT CONTINUITY", 9, mint);
         auto split = rect(202, 52, 1, 260);
         fill(dc, split.left, split.top, 1, split.bottom - split.top, rim);
         auto img = rect(214, 52, 156, 115);

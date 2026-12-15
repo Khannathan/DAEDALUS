@@ -21,6 +21,8 @@ enum Action {
     MissionView,
     LibraryView,
     Scheduled,
+    RunQA,
+    ViewQA,
     History = 100
 };
 struct Button {
@@ -38,6 +40,7 @@ std::atomic<bool> done{};
 std::array<report::Score, 2> scores;
 string shots[2];
 yard::Frame preview(1440, 810);
+bool qaJob = false;
 bool loaded = false, returning = false, modal = false, scheduledJob = false;
 ULONGLONG lastPoll = 0;
 void notice(wstring msg, bool fail = false) {
@@ -108,7 +111,7 @@ void draw(HDC dc) {
     for (int k = 0; k < 3; k++)
         fill(dc, 26 + 7 * k, 25 - 4 * k, 4, 24 + 4 * k, k < 2 ? mint : orange);
     txt(dc, 63, 16, L"DAEDALUS", 28, white, 700);
-    label(dc, 229, 29, L"STUDIO   /   0.4");
+    label(dc, 229, 29, L"STUDIO   /   0.4.1");
     button(dc, LibraryView, 371, 15, 129, 42, L"Projects");
     button(dc, MissionView, 512, 15, 175, 42, L"Mission Control", true);
     button(dc, DeskView, 701, 15, 138, 42, L"Agent desk");
@@ -149,6 +152,8 @@ void draw(HDC dc) {
         label(dc, 25, 682, L"Scroll for older runs");
     label(dc, 274, 98, L"SWITCHYARD    /    GATE TIMING", mint);
     txt(dc, 272, 117, loaded ? L"Replay comparison" : L"Test chamber 01", 32, white, 600);
+    button(dc, RunQA, 598, 105, 114, 40, L"Run QA", true);
+    button(dc, ViewQA, 720, 105, 126, 40, L"QA report", false, valid(read(local() / "last-qa")));
     label(dc, 868, 104, L"ACTIVE BUILD  " + wide(commit().substr(0, 10)));
     txt(dc, 868, 128, game().parent_path() == root() ? L"Bundled executable" : L"Local task executable",
         16, muted);
@@ -203,15 +208,18 @@ void browse(fs::path p) {
         throw Stop{L"Cannot open that folder."};
 }
 void startJob(int action) {
+    qaJob = action == RunQA;
     scheduledJob = action == Scheduled;
     busy = true;
     done = false;
     cancel = false;
     result.clear();
-    notice(action == Scheduled ? L"Creating a scheduled backup..."
-           : action == Verify  ? L"Running both clocks at 30, 60 and 120 FPS..."
-           : action == Build   ? L"Configuring and compiling the committed task..."
-                               : L"Creating a separate Git worktree...");
+    notice(action == RunQA
+               ? L"Checking the accepted game. Building, testing and capturing 22 HUD frames..."
+           : action == Scheduled ? L"Creating a scheduled backup..."
+           : action == Verify    ? L"Running both clocks at 30, 60 and 120 FPS..."
+           : action == Build     ? L"Configuring and compiling the committed task..."
+                                 : L"Creating a separate Git worktree...");
     job = std::thread([action] {
         try {
             if (action != Scheduled)
@@ -219,7 +227,9 @@ void startJob(int action) {
             if (action == Scheduled) {
                 if (!vault::backup(project, "scheduled"))
                     result = L"Backup saved. Protected snapshots exceed the storage budget.";
-            } else if (action == Verify)
+            } else if (action == RunQA)
+                control::auditAccepted();
+            else if (action == Verify)
                 run();
             else if (action == Build)
                 build();
@@ -239,6 +249,28 @@ void invoke(int a) {
     if (busy) {
         if (a == StopJob)
             cancel = true;
+        return;
+    }
+    if (a == RunQA) {
+        if (MessageBoxW(
+                GetActiveWindow(),
+                (L"Run QA on accepted revision " + wide(baseline().substr(0, 10)) +
+                 L"?\n\nCompile trusted local code in a fresh task, run CTest and replay, and capture "
+                 L"both camera views. The active build stays unchanged. No AI session or publishing.")
+                    .c_str(),
+                L"DAEDALUS   /   Quality", MB_OKCANCEL | MB_DEFBUTTON2) == IDOK)
+            startJob(a);
+        return;
+    }
+    if (a == ViewQA) {
+        modal = true;
+        try {
+            lab::Viewer{}.show(GetActiveWindow(), read(local() / "last-qa"));
+        } catch (...) {
+            modal = false;
+            throw;
+        }
+        modal = false;
         return;
     }
     if (a >= History) {
@@ -330,7 +362,14 @@ LRESULT CALLBACK studio(HWND win, UINT m, WPARAM k, LPARAM p) {
                     DestroyWindow(win);
                     return 0;
                 }
-                if (scheduledJob) {
+                if (qaJob && result.empty()) {
+                    refresh();
+                    bool ok = read(lab::folder(read(local() / "last-qa")) / "verdict") == "PASS";
+                    notice(ok ? L"QA passed. Review the captured frames."
+                              : L"QA found a regression. Open the report.",
+                           !ok);
+                    invoke(ViewQA);
+                } else if (scheduledJob) {
                     notice(result.empty() ? L"Scheduled backup verified." : result, !result.empty());
                 } else if (!result.empty()) {
                     notice(result, true);
@@ -444,7 +483,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             } catch (...) {
                 notice(L"Cannot verify the previous run. Start a new comparison.", true);
             }
-            auto win = window(studio, L"DAEDALUS Studio 0.4   /   Switchyard", W, H);
+            auto win = window(studio, L"DAEDALUS Studio 0.4.1   /   Switchyard", W, H);
             if (!win)
                 return 1;
             SetTimer(win, 1, 120, nullptr);

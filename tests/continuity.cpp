@@ -119,7 +119,7 @@ int main(int argc, char **argv) try {
         refuse([&] { Lock another(p / "lock"); }, "parallel access");
         put(p / "local/accepted", string(40, 'a'));
         refuse([&] { checkProject(p); }, "unknown accepted object");
-    } else if (mode == "decision") {
+    } else if (mode == "decision" || mode == "quality") {
         auto local = p / "local";
         auto dir = local / "missions" / key;
         put(local / "accepted", initial);
@@ -137,6 +137,28 @@ int main(int argc, char **argv) try {
         put(dir / "verified.txt", rev + "\n" + key + "\n" + key + "\n" + sha(b / "Switchyard.exe") +
                                       "\n" + sha(r / "run.json") + "\n" + sha(dir / "changes.diff") +
                                       "\n" + sha(dir / "evidence.txt"));
+        if (mode == "quality") {
+            auto q = local / "quality" / key;
+            fs::create_directories(q);
+            put(q / "report.txt", "tested");
+            put(q / "revision", rev);
+            put(q / "verdict", "PASS");
+            put(dir / "qa-v1", "test");
+            put(dir / "qa-run", key);
+            put(dir / "qa-files", evidenceSeal(q));
+            put(dir / "qa-checks", "CHECK reverse warning 0\n");
+            put(dir / "feedback.txt", "Reviewed\nPASS");
+            put(dir / "verified.txt", get(dir / "verified.txt") + "\nQA1 " + key + " " +
+                                          sha(dir / "qa-files") + " " + sha(dir / "qa-checks"));
+            put(dir / "qa-review",
+                rev + " " + sha(dir / "verified.txt") + " " + sha(dir / "feedback.txt"));
+            put(q / "report.txt", "tampered");
+            refuse([&] { beginDecision(local, key, key, key, state); }, "changed report");
+            put(q / "report.txt", "tested");
+            put(dir / "feedback.txt", "REQUEST CHANGES");
+            refuse([&] { beginDecision(local, key, key, key, state); }, "changed review");
+            put(dir / "feedback.txt", "Reviewed\nPASS");
+        }
         beginDecision(local, key, key, key, state);
         put(local / "active", key);
         put(dir / "changes.diff", "modified");
@@ -148,6 +170,14 @@ int main(int argc, char **argv) try {
         ensure(base(local) == rev && get(local / "good") == rev && fs::exists(p / "backup-required") &&
                    !fs::exists(local / "accepting"),
                "journal recovery");
+        if (mode == "quality") {
+            ensure(inherited(local) == "CHECK reverse warning 0\n", "Approved test not inherited.");
+            put(dir / "qa-checks", "CHECK reverse warning 1\n");
+            refuse([&] { inherited(local); }, "weakened accepted test");
+            put(dir / "qa-checks", "CHECK reverse warning 0\n");
+            fs::remove(local / "decisions" / (key + ".txt"));
+            refuse([&] { inherited(local); }, "missing approval record");
+        }
     } else if (mode == "create") {
         auto bundle = root / "template.bundle";
         gitAt(p / "local" / "source", {"bundle", "create", utf(bundle), "--all"});

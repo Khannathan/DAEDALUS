@@ -24,6 +24,11 @@ void draw(HDC dc) {
     fill(dc, 1042, 24, 214, 87, bg);
     txt(dc, 1064, 35, world.up() ? L"GATE OPEN" : L"GATE CLOSED", 16, world.up() ? ui::mint : orange,
         700, 185, true);
+    if (closingSoon(world)) {
+        fill(dc, 24, 111, 310, 32, bg);
+        fill(dc, 24, 111, 4, 32, ui::amber);
+        txt(dc, 46, 113, L"Closing soon", 18, ui::amber, 700);
+    }
     const auto bar = countdown(world);
     txt(dc, 1064, 54, world.up() ? seconds(bar.ticks) : L"STANDBY", 26, white, 600);
     fill(dc, 1064, 95, Countdown::width, 6, rim);

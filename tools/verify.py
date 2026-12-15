@@ -19,6 +19,8 @@ def verify(folder):
     for key, spec in schema["properties"].items():
         if "const" in spec:
             require(record[key] == spec["const"], key)
+        if "enum" in spec:
+            require(record[key] in spec["enum"], key)
         if "pattern" in spec:
             require(re.fullmatch(spec["pattern"], record[key]), key)
     require(record["run"] == directory.name, "wrong folder")

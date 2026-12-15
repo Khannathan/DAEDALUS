@@ -14,7 +14,7 @@ struct Event {
 struct World {
     double x = 0, y = -6.6, vx = 0, vy = 0, roll = 0;
     int tick = 0, open = -1, close = -1, finish = -1, frames = 0;
-    bool plate = false, blocked = false;
+    bool plate = false, blocked = false, through = false;
     std::vector<Event> events;
     bool up() const { return open >= 0 && close < open; }
     double remaining() const { return up() ? (duration - tick + open) / double(Hz) : 0; }
@@ -74,6 +74,10 @@ struct World {
             event("plate.enter");
             event("gate.open");
         }
+        if (open == tick)
+            through = false;
+        if (up() && y > 2.12)
+            through = true;
         plate = inside;
         if (y > 6.3 && std::abs(x) < 1.38) {
             finish = tick;
