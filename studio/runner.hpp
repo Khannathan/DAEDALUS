@@ -185,7 +185,7 @@ struct Runner {
         note("Candidate " + sha.substr(0, 10) + " / " + narrow(paths));
         return sha;
     }
-    string verify(const State &s) {
+    string verify(const State &s, bool recovery = false) {
         auto bname = id();
         auto b = local() / "builds" / bname;
         plain(b);
@@ -220,6 +220,14 @@ struct Runner {
         require(digest(bin) == digest(d / "candidate.exe"), L"Candidate changed during verification.");
         write(b / "commit", s.tip);
 
+        if (recovery) {
+            check(s);
+            write(local() / "active", bname);
+            write(local() / "accepted-build", bname);
+            write(local() / "last", test);
+            write(dir / "restore-status.txt", "Passed " + s.tip + " / run " + test);
+            return {};
+        }
         auto diff =
             git(tree, L"diff --no-color --no-ext-diff " + wide(s.base) + L" HEAD -- samples/switchyard");
         require(!trim(diff).empty(), L"No cumulative change to review.");
@@ -272,13 +280,18 @@ struct Runner {
         if (approve) {
             require(baseline() == s.base, L"The accepted base changed. Start a fresh mission.");
             s.approve(rev, true, true);
-            write(local() / "accepted", rev);
-            write(local() / "good", rev);
-            write(local() / "task", key);
-            write(local() / "active", buildId);
-            write(local() / "last", runId);
-            save(s);
+            vault::beginDecision(local(), key, buildId, runId, s);
+            vault::finishDecision(local());
             note("Accepted locally / " + rev.substr(0, 10));
+            note("Creating verified acceptance backup");
+            try {
+                vault::settleBackup(project);
+                note("Backup verified");
+            } catch (const std::exception &e) {
+                note("Accepted. Backup needs attention / " + string(e.what()));
+                throw Stop{L"Accepted locally. The automatic backup needs attention. Check available "
+                           L"space and reopen Studio to retry."};
+            }
         } else {
             require(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", bin.c_str(), nullptr,
                                                             bin.parent_path().c_str(), SW_SHOW)) > 32,

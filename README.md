@@ -1,12 +1,34 @@
-# DAEDALUS Studio 0.3.0 Preview
+# DAEDALUS Studio 0.4.0 Preview
 
-Mission Control runs one Switchyard objective through development, testing, independent review and a local decision. The original Agent desk remains available for manual work.
+The Project library keeps Switchyard projects, Git tasks, mission history, evidence and verified backups outside the Studio installation. Use a separate directory for each Studio version. Import and restore work locally without starting an AI session or publishing to GitHub.
 
 ## First run on Windows x64
 
-1. Extract the entire archive to a new writable folder with a short path. Keep older installations and their local folders intact. Each extraction manages its own repository and history. Run DAEDALUS.exe as your usual Windows user.
+1. Keep your existing installation intact. Close Studio, Switchyard, Git operations and any clients editing your project. Make a private safety copy of the entire old folder on another drive if possible. The old Git tasks can point back to the original folder.
+2. Extract the entire new ZIP to a separate short path such as `C:\DAEDALUS\Studio-0.4`. Use Git for Windows with relative worktree support (2.56.1 recommended). The included Smoke-Test.cmd exercises a disposable project and checks the sample. Run DAEDALUS.exe as your regular user.
+3. For a 0.3 project, choose **Import 0.3 project**. Select the extracted 0.3 folder containing DAEDALUS.exe and local. Choose a new project name under `C:\DAEDALUS\Projects` or another writable local folder. Check the full accepted revision and destination in the preview. Cancel if the revision differs from your acceptance record. Allow room for the backup, working copy and a fresh build.
+4. Confirm the import. Studio saves a protected snapshot, checks file hashes, reconnects the copied Git tasks and validates their repository. The library shows the accepted revision separately from the Studio version. Choose **Open project** and approve the rebuild of trusted source. Studio builds the accepted game in a fresh task, runs that revision's tests and compares replays. The game retains its existing source revision when the Studio host changes.
+5. Press **F5**, check your accepted changes and close the game with Escape. Check your mission feedback, task files and previous runs. Click **Projects**, select the protected import snapshot and choose **Restore copy**. Give it a different name. Open the recovery copy, confirm the same revision, rebuild and play it. Use **New Git task** in the recovery copy to check that its new task starts at the accepted commit. Return to the original imported project for development.
+6. Keep 0.3 available until you have checked both copies and saved a verified backup off the project drive. If a check fails, retain the old folder and the error message. Rebuild logs are in the new project's local/verification. A damaged or missing accepted revision requires recovery from a known good backup.
+
+For a fresh sample, choose **New project**. This creates an independent Switchyard project from the bundled source. It has no previous local edits. **Locate** opens the folder containing an existing project.dls.
+
+## Backup and recovery
+
+- **Back up now** captures local/ including the Git object store, branches, task indexes, uncommitted changes, ignored files, builds, prompts and evidence. Keep private data out of public uploads. Backups are unencrypted. Close external writers before copying. The preview accepts ordinary local files and complete repositories. It rejects links, junctions and unsupported repository layouts. External assets and files outside local/ need their own backup.
+- **Settings** defaults to daily while Studio is active or on the next project open. Choose every four hours, daily, weekly or only after acceptance. Studio backs up after local acceptance and before switching Studio builds. It does not install a background service. An interrupted acceptance is checked on reopening. If backup fails after acceptance, free space and reopen to retry.
+- The default budget is 12 copies and 10 GiB. The latest and **protected** copies survive both limits. A warning can mean these copies alone exceed the budget. The import and pre-upgrade snapshots start protected.
+- **Show folder** opens the selected backup. Copy the entire save- folder, including files, manifest and seal, to another drive. Use **Restore from folder** to select that folder. Each restore produces a new project ID in a new folder. Check its settings, including GitHub and preferred Studio, before continuing. Never run a backup from an untrusted source. SHA-256 checks identify corruption but do not authenticate the author.
+- Set a preferred compatible 0.4 installation per project. Studio can offer to launch that version when available. An installation is separate from the game source. Upgrading game code or merging branches remains a manual development task.
+- The default GitHub policy is **Manual**. **Local only** disables publishing in Studio. **Ask after acceptance** offers a separate confirmation. Publishing sends the accepted commit and its Git ancestry to a project-specific branch in the configured repository. Review all tracked content and history first. A Git push cannot replace the private project backup.
+
+## Mission Control
+
+Mission Control runs one Switchyard objective through development, testing, independent review and a local decision. The Agent desk remains available for manual work.
+
+1. Open a project. For a rehearsal, use a fresh test project so your current mission stays selected in the working project.
 2. Select Mission Control, then Rehearse. A scripted edit adds a REHEARSAL label to a disposable Git task. Git, CMake, CTest and replay processing run locally. No client is contacted. The review verdict is simulated. Select Playtest to see the label, then Escape to exit the game. Accept locally is disabled for rehearsals.
-3. Select New objective. The starter goal adds a final-second hint. Change it or enter a small Switchyard objective. Choose developer roles, a correction limit and a usage-limit policy. Start mission opens a confirmation with the local client paths.
+3. Select New objective. Enter a small Switchyard objective that is still needed in this project. Choose developer roles, a correction limit and a usage-limit policy. Start mission opens a confirmation with the local client paths.
 4. On a passing review, use View diff to inspect the cumulative patch and feedback. Playtest launches that verified build. Choose Request changes to use a remaining correction, Archive to leave the branch unaccepted, or Accept locally to make the verified commit the starting point for future missions. Nothing is published. Close Mission Control and press F5 to play the accepted build.
 5. Mission files holds prompts, replies, logs and evidence. If a client stops, check the newest log and resume from the saved stage. Keep enough free space for separate builds and worktrees. Stop mission can interrupt a process. If a commit was interrupted or files changed, the checkout is preserved and Studio can refuse to resume. Inspect local/tasks before archiving the task.
 
@@ -28,9 +50,9 @@ New Git task is for the manual Agent desk workflow. Mission Control creates its 
 
 ## Agent desk
 
-The first 0.2 preview adds a local SQLite index, saved task notes and author/reviewer handoffs. It treats a different task checkout as a separate project. The packaged source and live Git tasks have distinct indexes.
+Agent desk includes a local SQLite index, saved task notes and author/reviewer handoffs. It treats a different task checkout as a separate project. The packaged source and live Git tasks have distinct indexes.
 
-1. Extract everything into a fresh, writable folder. Launch DAEDALUS.exe and run a comparison with F6.
+1. Open a project and run a comparison with F6.
 2. Open **Agent desk**. Search for **gate duration**, **frameClock** or **World**. The search ranks literal matches in project paths and lines. It does not perform semantic analysis.
 3. Enter a goal and choose **Author**. Refresh the brief. Inspect the excerpts, measured gate timings, revision and tests. **Copy brief** copies the refreshed text to the clipboard. Agent desk sends nothing automatically.
 4. Put the first developer's findings into **Findings to pass on**. Select **Independent reviewer**. Copy that brief to a separate session for independent verification. Review instructions are advisory. Use the client's own permissions for read-only operation.
@@ -44,14 +66,14 @@ If you normally use an IDE, a command shim or a different terminal, use **Open t
 
 ### Storage and verification
 
-Agent notes, source excerpts and the cached index stay in local/desk under the extracted folder. Avoid entering secrets. Clipboard history may retain copied text. The bundled snapshot is intended for reading. Use a Git task for edits. A changed revision or tracked working edit invalidates selected evidence. Commit, build the task and run the comparison again when needed. The index scans selected source formats up to 500 files, 1 MiB per text file and 50,000 nonblank lines. A Windows 10/11 x64 system with the Windows SQLite runtime is expected. On Linux install the sqlite3 runtime library for tests.
+Agent notes, source excerpts and the cached index stay in local/desk under the project folder. Avoid entering secrets. Clipboard history may retain copied text. The bundled snapshot is intended for reading. Use a Git task for edits. A changed revision or tracked working edit invalidates selected evidence. Commit, build the task and run the comparison again when needed. The index scans selected source formats up to 500 files, 1 MiB per text file and 50,000 nonblank lines. A Windows 10/11 x64 system with the Windows SQLite runtime is expected. On Linux install the sqlite3 runtime library, Git with relative worktree support and OpenSSL development headers for tests.
 
 ## Build and test
 
 Clone this repository with Git. The Windows desktop build uses Git metadata to identify the exact source revision. Use CMake 3.20 or newer and a C++20 compiler. On Windows, run the commands from an x64 developer shell with the Windows SDK and Git on PATH.
 
 ```sh
-git clone --branch studio/0.3 https://github.com/Khannathan/DAEDALUS.git
+git clone --branch studio/0.4 https://github.com/Khannathan/DAEDALUS.git
 cd DAEDALUS
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel

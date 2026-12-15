@@ -1,3 +1,4 @@
 1 ICON "app.ico"
 #include "desk.rc"
 #include "control.rc"
+#include "library.rc"

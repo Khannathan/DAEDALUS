@@ -310,7 +310,7 @@ struct Board {
         stripe(0, 0, 584, 42, panel);
         stripe(0, 0, 4, 42, mint);
         title(15, 10, 220, L"Mission Control", white, 16);
-        title(259, 15, 306, L"DAEDALUS   /   0.3     +     SWITCHYARD", mint, 9);
+        title(259, 15, 306, L"DAEDALUS   /   0.4     +     SWITCHYARD", mint, 9);
         stripe(243, 54, 1, 276, rim);
         int active = stage.load();
         const wchar_t *labels[] = {L"Author", L"Build + test", L"Review", L"Director"};

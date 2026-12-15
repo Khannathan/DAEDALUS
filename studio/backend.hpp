@@ -1,5 +1,6 @@
 #pragma once
 #include "windows.hpp"
+#include "vault.hpp"
 #include "report.hpp"
 #include <bcrypt.h>
 #include <iomanip>
@@ -53,8 +54,12 @@ inline bool valid(const string &name) {
 inline bool revision(const string &sha) {
     return sha.size() == 40 && sha.find_first_not_of("0123456789abcdef") == string::npos;
 }
+inline fs::path project;
+inline std::unique_ptr<vault::Lock> projectLock;
 inline fs::path local() {
-    return root() / "local";
+    if (project.empty())
+        throw Stop{L"Select a project in the library."};
+    return project / "local";
 }
 inline fs::path repo() {
     return local() / "source";
@@ -68,7 +73,7 @@ inline fs::path game() {
     return valid(name) ? local() / "builds" / name / "Switchyard.exe" : root() / "Switchyard.exe";
 }
 inline void plain(fs::path path) {
-    auto base = root().lexically_normal();
+    auto base = vault::within(path, local()) ? local().lexically_normal() : root().lexically_normal();
     auto rel = path.lexically_normal().lexically_relative(base);
     if (rel.empty() || *rel.begin() == L"..")
         throw Stop{L"Path outside the extracted project."};
@@ -199,9 +204,9 @@ inline string git(const fs::path &cwd, wstring args) {
 }
 inline string baseline() {
     auto sha = read(local() / "accepted");
-    if (!sha.empty() && !revision(sha))
+    if (!revision(sha))
         throw Stop{L"Invalid accepted revision"};
-    return sha.empty() ? DAEDALUS_REV : sha;
+    return sha;
 }
 inline string newTask(bool restore, bool select = true) {
     string sha = restore ? read(local() / "good") : baseline();
@@ -209,12 +214,13 @@ inline string newTask(bool restore, bool select = true) {
         throw Stop{L"Run the checks on a committed build before restoring."};
     plain(repo());
     if (!fs::exists(repo() / ".git"))
-        git(root(), L"clone " + quote(root() / "DAEDALUS.bundle") + L" " + quote(repo()));
+        throw Stop{L"Missing repository. Use Restore copy in Project library."};
     auto name = id();
     auto path = local() / "tasks" / name;
     plain(path);
     fs::create_directories(path.parent_path());
-    git(repo(), L"worktree add -b task/" + wide(name) + L" " + quote(path) + L" " + wide(sha));
+    git(repo(),
+        L"worktree add --relative-paths -b task/" + wide(name) + L" " + quote(path) + L" " + wide(sha));
     if (select)
         write(local() / "task", name);
     return name;
@@ -276,7 +282,7 @@ inline string run(fs::path candidate = {}, string revisionOverride = {}) {
     std::ostringstream data;
     data << "{\n  \"schema\":1, \"project\":\"switchyard\", \"run\":\"" << name << "\",\n  \"commit\":\""
          << sha << "\", \"referenceSource\":\"" << DAEDALUS_REV
-         << "\",\n  \"tool\":\"DAEDALUS 0.3.0\", \"environment\":\"win64\", \"tickHz\":120,\n  "
+         << "\",\n  \"tool\":\"DAEDALUS 0.4.0\", \"environment\":\"win64\", \"tickHz\":120,\n  "
             "\"verdict\":\""
          << (after.pass() ? "pass" : "fail") << "\",\n  \"sha256\":{\n";
     int i = 0;

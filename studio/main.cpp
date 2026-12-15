@@ -1,4 +1,4 @@
-#include "control.hpp"
+#include "library.hpp"
 #include "../samples/switchyard/render.hpp"
 #include <windowsx.h>
 #include <functional>
@@ -19,6 +19,8 @@ enum Action {
     StopJob,
     DeskView,
     MissionView,
+    LibraryView,
+    Scheduled,
     History = 100
 };
 struct Button {
@@ -36,7 +38,8 @@ std::atomic<bool> done{};
 std::array<report::Score, 2> scores;
 string shots[2];
 yard::Frame preview(1440, 810);
-bool loaded = false;
+bool loaded = false, returning = false, modal = false, scheduledJob = false;
+ULONGLONG lastPoll = 0;
 void notice(wstring msg, bool fail = false) {
     status = std::move(msg);
     error = fail;
@@ -105,7 +108,8 @@ void draw(HDC dc) {
     for (int k = 0; k < 3; k++)
         fill(dc, 26 + 7 * k, 25 - 4 * k, 4, 24 + 4 * k, k < 2 ? mint : orange);
     txt(dc, 63, 16, L"DAEDALUS", 28, white, 700);
-    label(dc, 229, 29, L"STUDIO   /   0.3");
+    label(dc, 229, 29, L"STUDIO   /   0.4");
+    button(dc, LibraryView, 371, 15, 129, 42, L"Projects");
     button(dc, MissionView, 512, 15, 175, 42, L"Mission Control", true);
     button(dc, DeskView, 701, 15, 138, 42, L"Agent desk");
     button(dc, Play, 853, 15, 122, 42, L"Play game");
@@ -113,7 +117,7 @@ void draw(HDC dc) {
            true);
     fill(dc, 0, 74, 243, 629, RGB(18, 25, 35));
     label(dc, 24, 98, L"PROJECT", mint);
-    txt(dc, 23, 119, L"Switchyard", 25, white, 600);
+    txt(dc, 23, 119, project.filename().wstring(), 23, white, 600, 208);
     auto path = task();
     bool has = !path.empty();
     txt(dc, 24, 161, has ? L"task/" + path.filename().wstring() : L"main  /  bundled", 13, muted, 400,
@@ -123,7 +127,8 @@ void draw(HDC dc) {
     button(dc, Build, 23, 288, 196, 37, L"Build task", false, has);
     button(dc, Restore, 23, 333, 196, 37, L"Restore good revision", false,
            revision(read(local() / "good")));
-    button(dc, Stock, 23, 378, 196, 37, L"Use bundled game", false, game().parent_path() != root());
+    button(dc, Stock, 23, 378, 196, 37, L"Use accepted game", false,
+           read(local() / "active") != read(local() / "accepted-build"));
     fill(dc, 23, 439, 196, 1, rim);
     label(dc, 24, 459, L"RUN HISTORY   /   UTC");
     if (runs.empty())
@@ -198,23 +203,30 @@ void browse(fs::path p) {
         throw Stop{L"Cannot open that folder."};
 }
 void startJob(int action) {
+    scheduledJob = action == Scheduled;
     busy = true;
     done = false;
     cancel = false;
     result.clear();
-    notice(action == Verify  ? L"Running both clocks at 30, 60 and 120 FPS..."
-           : action == Build ? L"Configuring and compiling the committed task..."
-                             : L"Creating a separate Git worktree...");
+    notice(action == Scheduled ? L"Creating a scheduled backup..."
+           : action == Verify  ? L"Running both clocks at 30, 60 and 120 FPS..."
+           : action == Build   ? L"Configuring and compiling the committed task..."
+                               : L"Creating a separate Git worktree...");
     job = std::thread([action] {
         try {
-            write(local() / "pending", id());
-            if (action == Verify)
+            if (action != Scheduled)
+                write(local() / "pending", id());
+            if (action == Scheduled) {
+                if (!vault::backup(project, "scheduled"))
+                    result = L"Backup saved. Protected snapshots exceed the storage budget.";
+            } else if (action == Verify)
                 run();
             else if (action == Build)
                 build();
             else
                 newTask(action == Restore);
-            write(local() / "pending", "");
+            if (action != Scheduled)
+                write(local() / "pending", "");
         } catch (const Stop &s) {
             result = s.why;
         } catch (const std::exception &e) {
@@ -232,8 +244,19 @@ void invoke(int a) {
     if (a >= History) {
         selectRun(runs.at(a - History));
         notice(L"Saved comparison  /  " + wide(current));
+    } else if (a == LibraryView) {
+        returning = true;
+        DestroyWindow(GetActiveWindow());
     } else if (a == MissionView) {
-        control::Board{}.show(GetActiveWindow());
+        modal = true;
+        try {
+            control::Board{}.show(GetActiveWindow());
+            library::offer(GetActiveWindow());
+        } catch (...) {
+            modal = false;
+            throw;
+        }
+        modal = false;
         cancel = false;
         refresh();
         selectRun(read(local() / "last"));
@@ -241,7 +264,14 @@ void invoke(int a) {
     } else if (a == DeskView) {
         if (loaded)
             selectRun(current);
-        workspace::Desk{}.open(GetActiveWindow(), current, scores[1]);
+        modal = true;
+        try {
+            workspace::Desk{}.open(GetActiveWindow(), current, scores[1]);
+        } catch (...) {
+            modal = false;
+            throw;
+        }
+        modal = false;
     } else if (a == Play) {
         plain(game());
         auto exe = game();
@@ -250,8 +280,15 @@ void invoke(int a) {
             throw Stop{L"Could not launch Switchyard."};
         notice(L"Play session launched. Press Esc to close the game.");
     } else if (a == Stock) {
-        write(local() / "active", "");
-        notice(L"Bundled game selected. The task and earlier builds are still available.");
+        auto accepted = read(local() / "accepted-build");
+        if (!accepted.empty() &&
+            (!valid(accepted) || read(local() / "builds" / accepted / "commit") != baseline() ||
+             !fs::is_regular_file(local() / "builds" / accepted / "Switchyard.exe")))
+            throw Stop{L"Restore the accepted build from Project library."};
+        if (accepted.empty() && baseline() != DAEDALUS_REV)
+            throw Stop{L"Rebuild the accepted revision first."};
+        write(local() / "active", accepted);
+        notice(L"Accepted game selected. Task files remain available.");
     } else if (a == OpenTask)
         browse(task());
     else if (a == Output)
@@ -281,6 +318,11 @@ LRESULT CALLBACK studio(HWND win, UINT m, WPARAM k, LPARAM p) {
         case WM_ERASEBKGND:
             return 1;
         case WM_TIMER:
+            if (!modal && !busy && IsWindowEnabled(win) && GetTickCount64() - lastPoll > 60000) {
+                lastPoll = GetTickCount64();
+                if (vault::due(project, vault::Settings::load(project).hours))
+                    startJob(Scheduled);
+            }
             if (busy && done) {
                 job.join();
                 busy = false;
@@ -288,7 +330,9 @@ LRESULT CALLBACK studio(HWND win, UINT m, WPARAM k, LPARAM p) {
                     DestroyWindow(win);
                     return 0;
                 }
-                if (!result.empty()) {
+                if (scheduledJob) {
+                    notice(result.empty() ? L"Scheduled backup verified." : result, !result.empty());
+                } else if (!result.empty()) {
                     notice(result, true);
                     write(local() / "pending", "");
                 } else {
@@ -358,40 +402,71 @@ LRESULT CALLBACK studio(HWND win, UINT m, WPARAM k, LPARAM p) {
 } // namespace
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     try {
-        Handle guard(CreateMutexW(nullptr, FALSE, L"Local\\DAEDALUS_Studio03"));
+        auto mutexName = L"Local\\DAEDALUS_Studio04_" + wide(string(DAEDALUS_REV));
+        Handle guard(CreateMutexW(nullptr, FALSE, mutexName.c_str()));
         if (GetLastError() == ERROR_ALREADY_EXISTS) {
             MessageBoxW(nullptr, L"Studio is already running.", L"DAEDALUS", MB_OK);
             return 1;
         }
-        plain(local());
-        fs::create_directories(local());
+        OleInitialize(nullptr);
+        SetProcessDPIAware();
         preview.draw(yard::World{}, true);
-        try {
-            refresh();
-            selectRun(read(local() / "last"));
-            if (!read(local() / "pending").empty())
-                notice(L"Interrupted job detected. Saved results and task files preserved. Retry when "
-                       L"ready.",
-                       true);
-            else if (loaded)
-                notice(L"Restored comparison  /  " + wide(current));
-        } catch (...) {
-            notice(L"Cannot verify the previous run. Start a new comparison.", true);
-        }
-        auto win = window(studio, L"DAEDALUS Studio 0.3   /   Switchyard", W, H);
-        if (!win)
-            return 1;
-        SetTimer(win, 1, 120, nullptr);
-        MSG m;
-        while (GetMessageW(&m, nullptr, 0, 0) > 0) {
-            TranslateMessage(&m);
-            DispatchMessageW(&m);
-        }
-        if (job.joinable()) {
-            cancel = true;
-            job.join();
-        }
+        do {
+            returning = false;
+            busy = false;
+            quitAfter = false;
+            cancel = false;
+            loaded = false;
+            current.clear();
+            projectLock.reset();
+            project.clear();
+            runs.clear();
+            notice(L"Project ready. Open Mission Control to begin.");
+            if (!library::Library(preview).show())
+                break;
+            plain(local());
+            try {
+                library::offer(nullptr);
+            } catch (const std::exception &e) {
+                library::warn(nullptr, workspace::unicode(e.what()));
+            }
+            lastPoll = GetTickCount64();
+            try {
+                refresh();
+                selectRun(read(local() / "last"));
+                if (!read(local() / "pending").empty())
+                    notice(
+                        L"Interrupted job detected. Saved results and task files preserved. Retry when "
+                        L"ready.",
+                        true);
+                else if (loaded)
+                    notice(L"Restored comparison  /  " + wide(current));
+            } catch (...) {
+                notice(L"Cannot verify the previous run. Start a new comparison.", true);
+            }
+            auto win = window(studio, L"DAEDALUS Studio 0.4   /   Switchyard", W, H);
+            if (!win)
+                return 1;
+            SetTimer(win, 1, 120, nullptr);
+            MSG m;
+            while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+            if (job.joinable()) {
+                cancel = true;
+                job.join();
+            }
+        } while (returning);
+        projectLock.reset();
+        OleUninitialize();
         return 0;
+    } catch (const Stop &s) {
+        MessageBoxW(nullptr, s.why.c_str(), L"DAEDALUS", MB_ICONWARNING);
+        return 2;
+    } catch (const std::exception &e) {
+        MessageBoxW(nullptr, workspace::unicode(e.what()).c_str(), L"DAEDALUS", MB_ICONWARNING);
+        return 2;
     } catch (...) {
         MessageBoxW(nullptr, L"Extract all files into a writable folder, then reopen Studio.",
                     L"DAEDALUS", MB_OK);
