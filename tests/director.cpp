@@ -1,4 +1,5 @@
-#include "../engine/director.hpp"
+#include "../engine/cameras.hpp"
+#include "../engine/vision.hpp"
 #include <iostream>
 using namespace view;
 using namespace view::director;
@@ -161,10 +162,141 @@ void stops(const fs::path &dir) {
     deny([&] { paused.accept(e); });
     check(e.current.encode() == before && e.undo.empty(), "Original changed");
 }
+void construction() {
+    Editor e;
+    e.read("DSCENE 1\nscene.empty\nentity.add dock - cube \"Deck\"\nentity.add base - group "
+           "\"Base\"\nentity.position base 3 4 0\nentity.add lamp base cube \"Lamp\"\nentity.position "
+           "lamp 1 0 0\nentity.select base\nscene.end\n");
+    auto &s = e.current;
+    auto before = s.encode();
+    e.patch("selection.add lamp\nselection.linear row 3 2 0 0");
+    check(s.nodes.size() == 9 && s.selection().size() == 3 &&
+              s.resolve().at("row.3.lamp").matrix.p.x == 10,
+          "Linear tree");
+    auto after = s.encode();
+    e.apply("undo");
+    check(s.encode() == before, "Atomic undo");
+    e.apply("redo");
+    check(s.encode() == after, "Redo");
+    e.apply("undo");
+    deny([&] { e.patch("selection.linear overflow 2047 1 0 0"); });
+    deny([&] { e.patch("selection.linear duplicate 1 1 0 0\nselection.mirror duplicate x 0"); });
+    deny([&] { e.patch("selection.radial bad 1.5 z 0 0 0 30"); });
+    check(s.encode() == before, "Rejected edits leaked");
+    e.patch("selection.radial ring 3 y 0 4 0 90");
+    auto point = s.resolve().at("ring.1.lamp").matrix.p;
+    check(length(point - V{0, 4, -4}) < .001f, "Radial world transform");
+    e.apply("undo");
+    e.patch("selection.mirror reflected x 0");
+    check(s.resolve().at("reflected.1.lamp").matrix.p.x == -4, "Reflected child");
+    e.apply("undo");
+    e.patch("entity.position base -1 4 0\nselection.surface dock 0.25");
+    Survey q(s);
+    check(std::abs(q.box("base").lo.y - q.box("dock").hi.y - .25f) < .001f, "Surface");
+    e.apply("undo");
+    e.patch("selection.linear line 2 3 0 0\nentity.position line.1 4 7 0\nselection.add "
+            "base\nselection.align y max\nselection.distribute x");
+    check(s.at("line.1").tr.position.x == 6 && s.at("base").tr.position.y == 7, "Distribute or align");
+    auto saved = s.encode();
+    check(parseScene(saved, {}, false).encode() == saved, "Array persistence");
+}
+void surveys() {
+    auto s = parseScene("DSCENE 1\nscene.empty\nentity.add cube - cube \"Block\"\nentity.add target - "
+                        "cube \"Target\"\nentity.position target 0 0 -3\nscene.end\n",
+                        {}, false);
+    auto header = "DQUERY 1\nscene.require " + s.fingerprint() + "\n";
+    auto q = [&](string text) { return queryScene(s, header + text + "\nscene.end\n"); };
+    auto data = q("probe.sight 0 0 3 target\nprobe.distance cube target\nprobe.width 0 0 -1.5 z "
+                  "10\nprobe.grid target 0 0 3 4 1 2 1");
+    for (auto token : {"\"firstBlocker\":\"cube\"", "\"pivots\":3", "\"width\":2", "\"rows\":[\"01\"]"})
+        check(data.find(token) != string::npos, "Bad survey " + data);
+    auto trial = q("entity.visible cube 0\nprobe.sight 0 0 3 target");
+    check(trial.find("\"firstBlocker\":null") != string::npos && s.at("cube").visible, "Trial leaked");
+    check(q("probe.grid target 0 0 3 .1 .1 32 32").find("\"samples\":1024") != string::npos,
+          "Grid capacity");
+    deny([&] { q("probe.grid target 0 0 3 .1 .1 32 32\nprobe.ray 0 0 0 1 1 1"); });
+    deny([&] { q("probe.ray 0 0 0 0 0 0"); });
+    deny([&] { q("probe.width 0 0 1 y 2"); });
+    deny([&] { q("probe.audit\nentity.remove target"); });
+    deny([&] { queryScene(s, header + "entity.remove target\nprobe.audit\nscene.end", false); });
+    s.protectedIds["cube"] = true;
+    deny([&] { q("probe.audit"); });
+    header = "DQUERY 1\nscene.require " + s.fingerprint() + "\n";
+    deny([&] { q("entity.remove cube\nprobe.audit"); });
+    check(percentile({5, 9, 4, 1, 3}, .5) == 4 && percentile({1, 2, 3, 4, 5}, .95) == 5,
+          "Timing distribution");
+}
+void delivery() {
+    check(b64("f") == "Zg==" && b64("fo") == "Zm8=" && b64("foo") == "Zm9v", "Image encoding");
+    auto packet = claudeInput("A\n\"B\"\\", {"123456789", "987654321"});
+    check(packet.find("MTIzNDU2Nzg5") < packet.find("OTg3NjU0MzIx") &&
+              packet.find("A\\u000a\\\"B\\\"\\\\") != string::npos,
+          "Image packet");
+    EventReader reader{packet, 0, {}};
+    reader.value();
+    check(!reader.peek(), "Trailing packet data");
+    auto raw = R"({"type":"assistant","message":{"type":"result","result":"PASS"}}
+{"type":"result","subtype":"success","is_error":false,"result":"# SEEN 12345 67890\n\u2605\nREQUEST CHANGES"})";
+    auto reply = claudeReply(raw);
+    check(reply.ends_with("REQUEST CHANGES") && receipt(reply, "12345 67890") &&
+              !receipt(reply, "12345"),
+          "Evidence receipt");
+    deny([&] { claudeReply(string(raw) + "\n" + raw); });
+    deny(
+        [] { claudeReply(R"({"type":"result","is_error":true,"subtype":"success","result":"PASS"})"); });
+    deny([] { claudeReply(R"({"type":"assistant","content":"PASS"})"); });
+}
+void experiments(const fs::path &dir) {
+    Mission m;
+    auto s = Scene::meridian();
+    m.create(s, dir, "Test a new assembly", false, true, 0);
+    m.render = mock;
+    int authors = 0, reviews = 0;
+    m.client = [&](bool, bool author, const string &prompt, const fs::path &) {
+        auto survey = [](const Scene &scene) {
+            return "DQUERY 1\nscene.require " + scene.fingerprint() + "\n";
+        };
+        if (author) {
+            ++authors;
+            if (authors <= 2)
+                return survey(s) + "entity.add test - cube \"Trial\"\nprobe.bounds test\nscene.end";
+            check(prompt.find("Private trial") != string::npos && prompt.find("\"min\"") != string::npos,
+                  "Missing trial data");
+            return rehearsal(s);
+        }
+        ++reviews;
+        if (reviews == 1)
+            return survey(m.candidate) + "entity.remove lens\nprobe.audit\nscene.end";
+        if (reviews == 2) {
+            check(prompt.find("Invalid trial operation") != string::npos, "Review edit accepted");
+            return survey(m.candidate) + "probe.bounds demo.port\nscene.end";
+        }
+        check(prompt.find("\"max\"") != string::npos, "Missing reviewer measurement");
+        return string("PASS");
+    };
+    m.run();
+    check(m.stage == Stage::ready && m.corrections == 0 && authors == 3 && reviews == 3 &&
+              !m.candidate.has("test") && m.candidate.has("lens"),
+          "Trial sequencing");
+    check(topChanges(m.candidate, m.diff.added).size() == 2 && m.diff.added.size() == 6,
+          "Grouped highlights");
+    Views v(m.candidate, &s);
+    check(v.poses.size() == 4 && v.titles[2] != v.titles[3], "Focus selection");
+    for (auto &pose : v.poses) {
+        Session view;
+        view.run(pose.encode());
+    }
+}
 int main(int argc, char **argv) try {
     check(argc >= 2, "Supply test suite");
     string suite = argv[1];
-    if (suite == "protection")
+    if (suite == "construction")
+        construction();
+    else if (suite == "surveys")
+        surveys();
+    else if (suite == "delivery")
+        delivery();
+    else if (suite == "protection")
         protection();
     else if (suite == "capacity")
         capacity();
@@ -173,7 +305,9 @@ int main(int argc, char **argv) try {
         fs::create_directories(root);
         auto path = root / ("scene-test-" + suite + "-" +
                             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        if (suite == "loop")
+        if (suite == "experiments")
+            experiments(path);
+        else if (suite == "loop")
             loop(path);
         else {
             check(suite == "stops" && fs::create_directory(path), "Invalid test");

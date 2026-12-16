@@ -1,6 +1,7 @@
 {
   "version": 1,
   "formats": {
+    "survey":{"header":"DQUERY 1","revisionRequired":true,"end":"scene.end"},
     "scene": {"header":"DSCENE 1", "initializers":["scene.empty","scene.meridian"], "end":"scene.end"},
     "patch": {"header":"DPATCH 1", "base":"current scene", "end":"scene.end"},
     "view": {"header":"DVIEW 1", "catalog":"viewport.json"}
@@ -13,6 +14,21 @@
     "corrections":{"minimum":0,"default":3,"maximum":5},
     "approval":"human only after independent PASS",
     "rehearse":["--rehearse","scene.dscene","unusedOutputFolder"]
+  },
+  "survey": {
+    "since":"0.5.4", "order":["header","scene.require","optionalTrialEdits","probes","scene.end"],
+    "limits":{"bytes":131072,"trialEdits":256,"probes":64,"rays":1024,"triangleTests":80000000,"authorTrials":2,"reviewerTrials":2,"reviewerEdits":0},
+    "units":"world metres, Y up, frozen scene time",
+    "probes":{
+      "probe.distance":["id","otherId"],
+      "probe.bounds":["id"],
+      "probe.width":["x","y","z","x|z","halfSpan"],
+      "probe.passage":["x","y","z","x|z","halfSpan","forwardStep","stations","verticalStep","heights"],
+      "probe.ray":["x","y","z","endX","endY","endZ"],
+      "probe.sight":["x","y","z","targetId"],
+      "probe.grid":["targetId","x","y","z","dx","dz","columns","rows"],
+      "probe.audit":[]
+    }
   },
   "idPattern": "^(?!-$)[A-Za-z0-9_.-]{1,64}$",
   "rootOrNoSelection": "-",
@@ -31,6 +47,12 @@
     "selection.rotate": ["space","axis","degrees","snapDegrees"],
     "selection.scale": ["space","axisOrAll","fractionalChange","snapFraction"],
     "selection.grid": ["metres"],
+    "selection.linear":["prefix","copies","worldDx","worldDy","worldDz"],
+    "selection.radial":["prefix","copies","axis","worldX","worldY","worldZ","stepDegrees"],
+    "selection.mirror":["prefix","axis","worldPlane"],
+    "selection.align":["axis","min|center|max"],
+    "selection.distribute":["axis"],
+    "selection.surface":["surfaceId","gap"],
     "selection.copy": ["newIdPrefix","worldDx","worldDy","worldDz"],
     "selection.remove": [],
     "entity.frame": ["id"],
@@ -59,6 +81,11 @@
   },
   "patchHistory": ["undo","redo"],
   "cli": {
+    "survey":["--survey","SCENE","QUERY","NEW_DIRECTORY"],
+    "audit":["--survey","SCENE","NEW_DIRECTORY"],
+    "profile":["--profile","SCENE","NEW_DIRECTORY"],
+    "compare":["--compare","SCENE","DIRECTOR_PATCH","NEW_DIRECTORY"],
+    "continuity":["--continuity","SCENE","NEW_DIRECTORY"],
     "inspect":["--validate","SCENE_OR_VIEW","NEW_DIRECTORY"],
     "render":["--run","SCENE_OR_VIEW","NEW_DIRECTORY"],
     "inspectPatch":["--check","SCENE_OR_VIEW","PATCH","NEW_DIRECTORY"],

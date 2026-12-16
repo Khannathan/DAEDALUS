@@ -1,4 +1,4 @@
-# Visual editing in 0.5.3
+# Visual editing in 0.5.4
 
 ## Controls
 

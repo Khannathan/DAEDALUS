@@ -9,7 +9,10 @@ struct Panel {
     int mode = 0;
     bool highlight = false;
     Mission m;
-    fs::path initial, proposed;
+    fs::path initial, matched, proposed;
+    string initialCode, pairCodes;
+    bool textOnly = false, components = false;
+    int filter = 0;
     std::thread worker;
     std::atomic_bool pause{false}, finished{false}, waiting{false};
     std::mutex mutex;
@@ -31,6 +34,7 @@ struct Panel {
     }
     void run() {
         suspended = false;
+
         desk::cancel = false;
         pause = false;
         finished = false;
@@ -123,6 +127,8 @@ struct Panel {
         enable(922, !running && !fresh && !ok && !suspended && m.stage != Stage::blocked);
         enable(923, !fresh);
         enable(924, canAccept);
+        enable(926, !running);
+        set(926, textOnly ? L"Text only" : L"Images on");
         set(913, running                      ? (desk::cancel ? L"Canceling"
                                                  : waiting    ? L"Paused"
                                                  : pause      ? L"Pausing after stage"
@@ -146,21 +152,40 @@ struct Panel {
             preview.current.camera = camera;
             preview.current.select("-");
         }
+        cacheValid = false;
         mode = target;
         refresh();
         if (h)
             InvalidateRect(h, nullptr, FALSE);
     }
+    // Comparison scenes and time are frozen. Only reproject boxes during orbit.
+    vector<std::pair<Bounds, int>> marked;
+    bool cacheValid = false;
     vector<Vertex> marks(int w, int height) {
         if (!highlight)
             return {};
         auto &s = preview.current;
-        auto boxes = geometry().boxes(s, s.resolve(), false);
         Overlay o(s, w, height, {});
-        for (auto &id : m.diff.modified)
-            o.bracket(boxes.at(id), 0xffca65);
-        for (auto &id : mode == 1 ? m.diff.removed : m.diff.added)
-            o.bracket(boxes.at(id), mode == 1 ? 0xff5966 : 0x4eedd2);
+        if (!cacheValid) {
+            marked.clear();
+            auto boxes = geometry().boxes(s, s.resolve(), true);
+            auto draw = [&](const std::set<string> &ids, int category, int color) {
+                if (filter && filter != category)
+                    return;
+                auto visible = components ? ids : topChanges(s, ids);
+                for (auto &id : visible)
+                    if (boxes.at(id).valid)
+                        marked.emplace_back(boxes.at(id), color);
+            };
+            draw(m.diff.modified, 2, 0xffca65);
+            if (mode == 1)
+                draw(m.diff.removed, 3, 0xff5966);
+            else
+                draw(m.diff.added, 1, 0x4eedd2);
+            cacheValid = true;
+        }
+        for (auto &[box, color] : marked)
+            o.bracket(box, color);
         return std::move(o.vertices);
     }
     void start(bool demo) {
@@ -177,7 +202,10 @@ struct Panel {
             auto warning =
                 L"Send your objective, scene data and render evidence through these clients?\n\n" +
                 workspace::client(true).wstring() + L"\n" + workspace::client(false).wstring() +
-                L"\n\nCalls can use subscription allowances. Check billing and trust settings first.";
+                (textOnly ? std::wstring(L"\n\nText only.")
+                          : std::wstring(L"\n\nImages enabled for both clients.")) +
+                L" Optional surveys can add up to four client calls per mission. Calls use subscription "
+                L"allowances. Check billing and trust settings first.";
             if (MessageBoxW(h, warning.c_str(), L"Start live mission",
                             MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDOK)
                 return;
@@ -191,14 +219,24 @@ struct Panel {
         m.publish = [this](string text) { append(std::move(text)); };
         m.checkpoint = [this] { checkpoint(); };
         m.render = [this](const Scene &s, const fs::path &d) {
-            auto result = capture(s, d);
+            bool first = m.stage == Stage::inspect;
+            auto result = capture(s, d, first ? nullptr : &m.base);
             auto &file = m.stage == Stage::inspect ? initial : proposed;
-            file = d / "frame.png";
-            png(result, file);
+            file = d / "views.png";
+            png(result.pixels, d / "frame.png", false);
+            if (first)
+                initialCode = png(result.sheet, file);
+            else {
+                matched = d / "original-matched.png";
+                pairCodes = png(result.matched, matched) + " " + png(result.sheet, file);
+            }
             return result;
         };
         m.client = [this](bool c, bool a, const string &, const fs::path &path) {
-            return invoke(m, c, a, path, initial, proposed);
+            bool originalOnly = a && m.metrics.empty();
+            return invoke(m, c, a, path, originalOnly ? initial : matched,
+                          originalOnly ? fs::path{} : proposed, originalOnly ? initialCode : pairCodes,
+                          textOnly);
         };
         m.create(editor->current, path, goal, demo, SendDlgItemMessageW(h, 903, CB_GETCURSEL, 0, 0) == 0,
                  int(SendDlgItemMessageW(h, 904, CB_GETCURSEL, 0, 0)));
@@ -211,7 +249,9 @@ struct Panel {
             return;
         if (busy() && id != 911 && id != 912 && id != 923 && id != 925)
             return;
-        if (id >= 906 && id <= 908) {
+        if (id == 926) {
+            textOnly = !textOnly;
+        } else if (id >= 906 && id <= 908) {
             before();
             auto next = editor->current;
             check(next.selected != "-" && m.dir.empty(), "Choose an entity before starting");
@@ -255,7 +295,8 @@ struct Panel {
             append("Rejected / original retained\n");
         } else if (id == 922) {
             m = Mission{};
-            highlight = false;
+            highlight = components = false;
+            filter = 0;
             set(902, workspace::unicode(draft));
             set(919, L"");
             set(914, L"");
@@ -315,7 +356,7 @@ struct Panel {
                 self->poll();
                 return TRUE;
             }
-            if (msg == WM_COMMAND && HIWORD(k) == BN_CLICKED && LOWORD(k) >= 906 && LOWORD(k) <= 925) {
+            if (msg == WM_COMMAND && HIWORD(k) == BN_CLICKED && LOWORD(k) >= 906 && LOWORD(k) <= 926) {
                 self->action(LOWORD(k));
                 return TRUE;
             }
@@ -337,8 +378,9 @@ struct Panel {
                 auto rect = item->rcItem;
                 auto id = item->CtlID;
                 bool disabled = item->itemState & ODS_DISABLED;
-                bool accent = id == 910 || id == 924 || (id == 915 && self->mode == 1) ||
-                              (id == 916 && self->mode == 2) || (id == 917 && self->highlight);
+                bool accent = (id == 926 && !self->textOnly) || id == 910 || id == 924 ||
+                              (id == 915 && self->mode == 1) || (id == 916 && self->mode == 2) ||
+                              (id == 917 && self->highlight);
                 auto bg = disabled                         ? ui::bg
                           : item->itemState & ODS_SELECTED ? ui::amber
                           : accent                         ? ui::mint

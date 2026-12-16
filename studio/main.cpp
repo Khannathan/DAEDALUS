@@ -111,7 +111,7 @@ void draw(HDC dc) {
     for (int k = 0; k < 3; k++)
         fill(dc, 26 + 7 * k, 25 - 4 * k, 4, 24 + 4 * k, k < 2 ? mint : orange);
     txt(dc, 63, 16, L"DAEDALUS", 28, white, 700);
-    label(dc, 229, 29, L"STUDIO   /   0.5.3");
+    label(dc, 229, 29, L"STUDIO   /   0.5.4");
     button(dc, LibraryView, 371, 15, 129, 42, L"Projects");
     button(dc, MissionView, 512, 15, 175, 42, L"Mission Control", true);
     button(dc, DeskView, 701, 15, 138, 42, L"Agent desk");
@@ -483,7 +483,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             } catch (...) {
                 notice(L"Cannot verify the previous run. Start a new comparison.", true);
             }
-            auto win = window(studio, L"DAEDALUS Studio 0.5.3   /   Switchyard", W, H);
+            auto win = window(studio, L"DAEDALUS Studio 0.5.4   /   Switchyard", W, H);
             if (!win)
                 return 1;
             SetTimer(win, 1, 120, nullptr);

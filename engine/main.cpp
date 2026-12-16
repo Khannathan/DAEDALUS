@@ -25,8 +25,7 @@ void snapshot(const fs::path &dir, const Scene &s) {
     write(dir / "entities.json", s.report());
     write(dir / "spatial.json", geometry().report(s));
 }
-void save(const fs::path &dir, const Scene &s, const Renderer &r, const Pixels &pixels) {
-    auto [w, h] = r.size;
+uint64_t writeBitmap(const fs::path &file, uint32_t w, uint32_t h, const Pixels &pixels) {
     check(pixels.size() == size_t(w) * h * 4, "Incomplete Vulkan frame");
     string bmp = "BM";
     auto word = [&](uint32_t x, int n = 4) {
@@ -55,7 +54,12 @@ void save(const fs::path &dir, const Scene &s, const Renderer &r, const Pixels &
         for (int j = 0; j < 4; j++)
             hash = (hash ^ pixels[i + j]) * 1099511628211ull;
     }
-    write(dir / "frame.bmp", bmp);
+    write(file, bmp);
+    return hash;
+}
+void save(const fs::path &dir, const Scene &s, const Renderer &r, const Pixels &pixels) {
+    auto [w, h] = r.size;
+    auto hash = writeBitmap(dir / "frame.bmp", w, h, pixels);
     snapshot(dir, s);
     std::ostringstream out;
     out << R"({"version":1,"ok":true,"scene":"Meridian","api":"Vulkan","device":)"
@@ -67,6 +71,50 @@ void save(const fs::path &dir, const Scene &s, const Renderer &r, const Pixels &
 } // namespace view
 #include "evidence.hpp"
 namespace view {
+string continuity(const Scene &s, const fs::path &dir) {
+    check(fs::create_directory(dir), "Choose an unused continuity folder");
+    auto file = dir / "before.dscene";
+    auto before = s.encode();
+    director::store(file, before);
+    Editor e;
+    e.current = parseScene(readScene(file), {}, false);
+    check(e.current.encode() == before && e.current.protectedIds == s.protectedIds,
+          "Reload changed the scene");
+    auto trial = "scene.require " + s.fingerprint() + "\n";
+    if (s.nodes.size() < entityLimit) {
+        string id = "continuity";
+        for (int n = 1; s.has(id); n++)
+            id = "continuity" + std::to_string(n);
+        trial += "entity.add " + id + " - cube \"Continuity probe\"";
+    } else
+        trial += "grid.set " + std::to_string(!s.camera.grid);
+    director::store(dir / "trial.dpatch", "DPATCH 1\n" + trial + "\nscene.end\n");
+    e.patch(trial);
+    auto edited = e.current.encode();
+    check(edited != before, "Continuity edit missing");
+    e.apply("undo");
+    check(e.current.encode() == before, "Undo mismatch");
+    e.apply("redo");
+    check(e.current.encode() == edited, "Redo mismatch");
+    e.apply("undo");
+    director::store(dir / "restored.dscene", e.current.encode());
+    auto restored = parseScene(readScene(dir / "restored.dscene"), {}, false);
+    check(restored.encode() == before, "Recovery mismatch");
+    Renderer r;
+    r.open(geometry().mesh);
+    r.resize(800, 450);
+    r.setScene(s);
+    auto initial = r.render(s.camera, true);
+    r.setScene(restored);
+    auto replay = r.render(restored.camera, true);
+    check(!initial.empty() && initial == replay, "Restored image mismatch");
+    writeBitmap(dir / "restored.bmp", 800, 450, replay);
+    auto result = "{\"ok\":true,\"revision\":" + escaped(s.fingerprint()) +
+                  ",\"entities\":" + std::to_string(s.nodes.size()) +
+                  ",\"locks\":" + std::to_string(s.protectedIds.size()) + ",\"pixelsMatch\":true}\n";
+    director::store(dir / "continuity.json", result);
+    return result;
+}
 int selftest() {
     Mesh mesh;
     Renderer r;
@@ -130,10 +178,52 @@ int selftest() {
 int batch(const vector<fs::path> &args) try {
     if (args.size() == 1 && args[0] == "--self-test")
         return selftest();
+    if ((args.size() == 3 || args.size() == 4) && args[0] == "--survey") {
+        auto s = parseScene(readScene(args[1]), {}, false);
+        auto report = args.size() == 3 ? Survey(s).report() : queryScene(s, readScene(args[2]));
+        check(fs::create_directory(args.back()), "Choose an unused survey folder");
+        write(args.back() / "survey.json", report);
+        return 0;
+    }
+    if (args.size() == 3 && args[0] == "--continuity") {
+        std::cout << continuity(parseScene(readScene(args[1]), {}, false), args[2]);
+        return 0;
+    }
+    if (args.size() == 4 && args[0] == "--compare") {
+        auto base = parseScene(readScene(args[1]), {}, false);
+        auto proposal = director::validate(base, readScene(args[2]));
+        auto dir = args[3];
+        check(fs::create_directory(dir), "Choose an unused comparison folder");
+        check(fs::create_directory(dir / "original") && fs::create_directory(dir / "proposed"),
+              "Cannot prepare evidence folders");
+        auto original = director::capture(base, dir / "original", nullptr);
+        auto tested = director::capture(proposal, dir / "proposed", &base);
+        director::Delta diff(base, proposal);
+        director::store(dir / "changes.txt", diff.report());
+        director::store(dir / "comparison.txt",
+                        "Offline comparison only / no independent review or approval\nOriginal / " +
+                            original.stats + "\nProposed / " + tested.stats + "\n" +
+                            director::changes(original, tested) + "\n" + tested.views + "\n");
+        director::store(dir / "comparison.json",
+                        "{\"base\":" + escaped(base.fingerprint()) +
+                            ",\"proposed\":" + escaped(proposal.fingerprint()) +
+                            ",\"added\":" + std::to_string(diff.added.size()) +
+                            ",\"modified\":" + std::to_string(diff.modified.size()) + ",\"removed\":" +
+                            std::to_string(diff.removed.size()) + ",\"approved\":false}\n");
+        return 0;
+    }
+    if (args.size() == 3 && args[0] == "--profile") {
+        auto scene = parseScene(readScene(args[1]), {}, false);
+        check(fs::create_directory(args[2]), "Choose an unused profile folder");
+        director::capture(scene, args[2], nullptr);
+        return 0;
+    }
     if (args.size() == 3 && args[0] == "--rehearse") {
         director::Mission m;
         m.publish = [](string msg) { std::cout << msg; };
-        m.render = director::capture;
+        m.render = [&](const Scene &s, const fs::path &d) {
+            return director::capture(s, d, m.stage == director::Stage::inspect ? nullptr : &m.base);
+        };
         m.create(parseScene(readScene(args[1]), {}, false), args[2], "Add two violet navigation lights",
                  true, true, 0);
         m.run();

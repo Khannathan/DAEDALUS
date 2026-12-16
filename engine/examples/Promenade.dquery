@@ -1,0 +1,8 @@
+DQUERY 1
+scene.require eadfe397589b19ef
+# Route along positive Z. 31 stations, 7 heights, 434 rays.
+probe.passage 0 0.24 -3 x 5 0.1 31 0.16 7
+# Look toward the Sun from two 15 x 15 grids of eye positions.
+probe.grid sun -9.4 3.97 -2.9 0.2 0.2 15 15
+probe.grid sun 6.6 3.97 -2.9 0.2 0.2 15 15
+scene.end

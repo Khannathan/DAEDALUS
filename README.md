@@ -1,8 +1,16 @@
-# DAEDALUS Studio 0.5.3 Preview
+# DAEDALUS Studio 0.5.4 Preview
+
+## Spatial intelligence
+
+Every major editor capability should eventually be available through a structured interface. **Give AI developers room to go further.** Build tools around what an agent can measure, generate and verify at scale, even when there is no practical equivalent in a human workflow. The director sets the objective, protects work and decides what to keep.
+
+**Start offline.** Extract the ZIP to its own folder. Launch **Viewport.exe** and press **F9** to open **examples/Lantern-Quay.dscene**. Press **F7** and choose **Check continuity**. Expect PASS, 94 entities and a matching frame. Close the dialog. Press **F9** again and open **examples/Starfall.dpatch**. Look for a crown of sixteen sunstones, two rows of guide lights and 186 entities. One **Ctrl+Z** should restore the original 94.
+
+**Spatial** opens measurements and construction. During a comparison, **Changes** opens a filterable list of assemblies and parts. Both use **F7**. The [spatial guide](engine/SPATIAL.md) covers private trials, image checks, clearance scans and offline comparisons. In the Windows ZIP the guide is under source/engine.
 
 ## AI Scene Development
 
-**First check** — Extract the whole ZIP into a new folder. Keep your previous installation and original scenes. Launch **Viewport.exe** directly. Press **F9**, open **examples/Lantern-Quay.dscene**, then choose **Director → Rehearse**. This local check needs a Vulkan driver and makes zero AI calls. Leave Switchyard closed.
+**Rehearsal** — Extract the whole ZIP into a new folder. Keep your previous installation and original scenes. Launch **Viewport.exe** directly. Press **F9**, open **examples/Lantern-Quay.dscene**, then choose **Director → Rehearse**. This local check needs a Vulkan driver and makes zero AI calls. Leave Switchyard closed.
 
 Look for **Rehearsal complete**, six additions, zero modifications and zero removals. Choose **Proposed** and use **F6** to switch between 94 and 100 entities. **F8** hides or restores the panel. Approval stays disabled during rehearsal.
 
@@ -18,7 +26,7 @@ Extract the whole archive to a new folder and launch **Viewport.exe** directly. 
 4. Reopen the original example after saving any changes you want to keep. Open **examples/High-Tide.dpatch** via F9. Expect 120 entities at sunset. One undo should restore the 94-entity scene. The patch checks the starting revision.
 5. Use **Ctrl+N** for a blank scene with a visible grid. Choose **+ Add**, select a shape and apply. Use the Scene root parent when adding independent objects. **Ctrl+S** saves a new copy.
 
-See the [visual editing guide](engine/VISUAL.md) and [command catalog](contracts/scene.json). In the Windows ZIP, these files are under source. F12 writes a clean frame without editing handles, the scene and camera, and the entities, spatial and render reports. The previous scene and view formats still open. A saved multi-selection uses commands introduced in 0.5.2. Locks and scenes over 256 entities require 0.5.3.
+See the [visual editing guide](engine/VISUAL.md) and [command catalog](contracts/scene.json). In the Windows ZIP, these files are under source. F12 writes a clean frame without editing handles, the scene and camera, and the entities, spatial and render reports. The previous scene and view formats still open. A saved multi-selection uses commands introduced in 0.5.2. Locks and scenes over 256 entities require 0.5.3 or later.
 
 ## Try the Meridian scene editor
 
@@ -33,12 +41,12 @@ The interactive editor runs on Windows. Linux supports command-line validation a
 
 ## Development principle
 
-Every major feature available to a human developer should eventually be accessible to an AI developer through a structured interface. For each feature, document the commands, inputs, evidence and permission boundaries. Share validation between UI and automation, provide undo for edits, test equivalence and record any remaining gaps. Direct access to commands does not imply permission to accept changes or publish them.
+For each new feature, document the commands, inputs, evidence and permissions. Share validation between editor and automation, provide undo for edits and test equivalent outcomes. Also ask what becomes possible if an agent can run a thousand measurements, try alternatives on disposable scenes or challenge another agent’s conclusion. Design those operations directly. Keep approval, recovery and publishing under the director’s control.
 
 ## If you already have a 0.4 project
 
-1. Close the previous Studio and active tasks. Keep your previous installation. Extract this entire ZIP into a separate folder such as `C:\DAEDALUS\Studio-0.5.3`. Launch DAEDALUS.exe as your regular user.
-2. Choose your existing project from the library. If necessary, use **Locate** and select its folder containing project.dls. If asked to launch a preferred older Studio version, choose **No** to stay in 0.5.3. Confirm the accepted ID and approve rebuilding your trusted project. Studio takes a protected snapshot before switching builds. The game source stays at its accepted commit.
+1. Close the previous Studio and active tasks. Keep your previous installation. Extract this entire ZIP into a separate folder such as `C:\DAEDALUS\Studio-0.5.4`. Launch DAEDALUS.exe as your regular user.
+2. Choose your existing project from the library. If necessary, use **Locate** and select its folder containing project.dls. If asked to launch a preferred older Studio version, choose **No** to stay in 0.5.4. Confirm the accepted ID and approve rebuilding your trusted project. Studio takes a protected snapshot before switching builds. The game source stays at its accepted commit.
 3. Choose **Run QA** in Studio. This builds the accepted game in a fresh task, runs the project's CTest suite and both replays, and builds a separate HUD probe using the new Studio files. It runs locally without an AI session. The active game and current development task remain selected. Allow space for the build and temporary captures.
 4. The **Quality report** opens after capture. Choose **Final second**, then **Reverse**. Expect the warning at 120 ticks and no warning after crossing and reversing. Toggle **Follow** and **Overview**. **Open PNG** opens a full-size image. **Report folder** opens all 22 frames, details, and test rules. Scroll the text panel for measurements. **QA report** on the main window opens the latest completed capture, which can be a mission candidate. Check its revision.
 5. A fault fixture observation at zero ticks is informational. This intentionally bad clock stays open too long at 30 FPS. An older game may still show its warning then. On the normal clock both the warning and bar must clear at closure. Older projects that never had a closing warning report the reduced coverage.
@@ -63,7 +71,7 @@ The Project library keeps Switchyard projects, Git tasks, mission history, evide
 ## First run on Windows x64
 
 1. Keep your existing installation intact. Close Studio, Switchyard, Git operations and any clients editing your project. Make a private safety copy of the entire old folder on another drive if possible. The old Git tasks can point back to the original folder.
-2. Extract the entire new ZIP to a separate short path such as `C:\DAEDALUS\Studio-0.5.3`. Use Git for Windows with relative worktree support (2.56.1 recommended). The included Smoke-Test.cmd exercises a disposable project and checks the sample. Run DAEDALUS.exe as your regular user.
+2. Extract the entire new ZIP to a separate short path such as `C:\DAEDALUS\Studio-0.5.4`. Use Git for Windows with relative worktree support (2.56.1 recommended). The included Smoke-Test.cmd exercises a disposable project and checks the sample. Run DAEDALUS.exe as your regular user.
 3. For a 0.3 project, choose **Import 0.3 project**. Select the extracted 0.3 folder containing DAEDALUS.exe and local. Choose a new project name under `C:\DAEDALUS\Projects` or another writable local folder. Check the full accepted revision and destination in the preview. Cancel if the revision differs from your acceptance record. Allow room for the backup, working copy and a fresh build.
 4. Confirm the import. Studio saves a protected snapshot, checks file hashes, reconnects the copied Git tasks and validates their repository. The library shows the accepted revision separately from the Studio version. Choose **Open project** and approve the rebuild of trusted source. Studio builds the accepted game in a fresh task, runs that revision's tests and compares replays. The game retains its existing source revision when the Studio host changes.
 5. Press **F5**, check your accepted changes and close the game with Escape. Check your mission feedback, task files and previous runs. Click **Projects**, select the protected import snapshot and choose **Restore copy**. Give it a different name. Open the recovery copy, confirm the same revision, rebuild and play it. Use **New Git task** in the recovery copy to check that its new task starts at the accepted commit. Return to the original imported project for development.
@@ -131,7 +139,7 @@ Agent notes, source excerpts and the cached index stay in local/desk under the p
 Clone this repository with Git. The Windows desktop build uses Git metadata to identify the exact source revision. Use CMake 3.20 or newer and a C++20 compiler. On Windows, run the commands from an x64 developer shell with the Windows SDK and Git on PATH.
 
 ```sh
-git clone --branch studio/0.5.3 https://github.com/Khannathan/DAEDALUS.git
+git clone --branch studio/0.5.4 https://github.com/Khannathan/DAEDALUS.git
 cd DAEDALUS
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
@@ -154,7 +162,7 @@ Press **F6** in Studio to compare a frame-counting gate against a fixed 120 Hz s
 | 60 FPS | 3.000 s | 3.000 s | Tick 418 |
 | 120 FPS | 1.500 s | 3.000 s | Tick 418 |
 
-The 120 FPS reference run should miss the exit. The fixture/frame-clock branch deliberately makes that defect the default for the sample. Run the passing suite on studio/0.5.3.
+The 120 FPS reference run should miss the exit. The fixture/frame-clock branch deliberately makes that defect the default for the sample. Run the passing suite on studio/0.5.4.
 
 For a standalone Linux comparison, run both targets from the project root.
 

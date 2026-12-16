@@ -1,0 +1,24 @@
+DPATCH 1
+scene.require eadfe397589b19ef
+# A crown of sixteen suspended sunstones around the Sun.
+entity.define starfall quay group 0 0 0 0 0 0 1 1 1 1 inherit 1 "Starfall"
+entity.define crown starfall group 0 5.1 -8 0 0 0 1 1 1 1 amber 1 "Solar calendar"
+entity.define ray crown group 0 4.85 0 0 0 0 1 1 1 1 inherit 1 "Solstice"
+entity.define needle ray lantern 0 -0.25 0 0 0 0 0.09 0.62 0.09 1 inherit 1 "Calendar mark"
+entity.define star ray lens 0 0.29 0 0 0 0 0.19 0.26 0.19 1 inherit 1 "Sunstone"
+entity.select ray
+selection.radial mark 15 z 0 5.1 -8 22.5
+# Five paired guide lights outside the bridge.
+entity.define west starfall group 0 0 0 0 0 0 1 1 1 1 mint 1 "Port lights"
+entity.define guide west group -2.7 0 6.5 0 0 0 1 1 1 1 inherit 1 "Tide marker"
+entity.define stem guide column 0 -3.5 0 0 0 0 0.32 9 0.32 1 inherit 1 "Pile"
+entity.define cap guide lantern 0 1 0 0 0 0 0.52 0.32 0.52 1 inherit 1 "Light"
+entity.define mote guide lens 0 1.65 0 0 0 0 0.14 0.22 0.14 1 inherit 1 "Floating spark"
+entity.select guide
+selection.linear port 4 0 0 -2.5
+entity.select west
+selection.mirror east x 0
+entity.name east.1 "Starboard lights"
+entity.lamps east.1 amber
+entity.select starfall
+scene.end

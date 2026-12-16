@@ -1,5 +1,5 @@
 #pragma once
-#include "spatial.hpp"
+#include "construction.hpp"
 namespace view {
 struct Arguments {
     std::istringstream in;
@@ -47,6 +47,9 @@ inline void sceneCommand(Scene &s, const string &line, bool validate = true) {
             s.toggle(id);
         else
             s.at(id);
+    } else if (op == "selection.linear" || op == "selection.radial" || op == "selection.mirror" ||
+               op == "selection.align" || op == "selection.distribute" || op == "selection.surface") {
+        buildSelection(s, op, args);
     } else if (op == "selection.pick") {
         auto w = args.number(), h = args.number(), x = args.number(), y = args.number();
         auto mode = args.word();

@@ -16,6 +16,7 @@
 #include <cstring>
 #include <memory>
 #include <iostream>
+#include <chrono>
 namespace view {
 // clang-format off
 #define VIEW_FUNCS(X) \
@@ -675,7 +676,19 @@ struct Renderer : Api {
             framebuffer(frame, lit, size, {depth.view, color.view});
     }
     uint64_t presented = 0;
-    vector<unsigned char> render(const State &s, bool capture, const vector<Vertex> &overlay = {}) {
+    struct Timing {
+        double drawMs = 0, copyMs = 0;
+    };
+    vector<unsigned char> render(const State &s, bool capture, const vector<Vertex> &overlay = {},
+                                 Timing *profile = nullptr) {
+        using Clock = std::chrono::steady_clock;
+        auto start = Clock::now(), rendered = start;
+        if (profile) {
+            check(capture, "Profiling needs capture");
+#ifdef _WIN32
+            check(!swap, "Use an offscreen renderer for split profiling");
+#endif
+        }
         uint32_t index = 0;
 #ifdef _WIN32
         if (swap) {
@@ -754,6 +767,20 @@ struct Renderer : Api {
         VkSubmitInfo sub{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         sub.commandBufferCount = 1;
         sub.pCommandBuffers = &cmd;
+        if (profile) {
+            // Only the diagnostic path uses a separate submission and wait for each phase.
+            VKTRY(vkEndCommandBuffer(cmd));
+            VKTRY(vkQueueSubmit(queue, 1, &sub, VK_NULL_HANDLE));
+            VKTRY(vkQueueWaitIdle(queue));
+            rendered = Clock::now();
+            VKTRY(vkResetCommandBuffer(cmd, 0));
+            VKTRY(vkBeginCommandBuffer(cmd, &bi));
+            VkMemoryBarrier visible{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            visible.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            visible.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &visible, 0, nullptr, 0, nullptr);
+        }
         if (capture) {
             VkBufferImageCopy copy{};
             copy.imageExtent = {size.width, size.height, 1};
@@ -822,6 +849,10 @@ struct Renderer : Api {
             VKTRY(vkMapMemory(dev, readback.mem, 0, bytes, 0, &src));
             std::memcpy(pixels.data(), src, bytes);
             vkUnmapMemory(dev, readback.mem);
+        }
+        if (profile) {
+            profile->drawMs = std::chrono::duration<double, std::milli>(rendered - start).count();
+            profile->copyMs = std::chrono::duration<double, std::milli>(Clock::now() - rendered).count();
         }
         return pixels;
     }

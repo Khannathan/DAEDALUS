@@ -1,7 +1,7 @@
 #pragma once
 #include "inspector.hpp"
 #include "navigation.hpp"
-#include "panel.hpp"
+#include "workbench.hpp"
 #include <windowsx.h>
 #include <commdlg.h>
 #include <shlobj.h>
@@ -54,9 +54,9 @@ struct Window : Inspector {
         double seconds = std::chrono::duration<double>(now - dragStart).count();
         if (changed && seconds >= .75 && presented > dragFrame) {
             std::wostringstream report;
-            report << L"Last edit   " << std::fixed << std::setprecision(1)
-                   << (presented - dragFrame) / seconds << L" FPS   /   " << seconds << L" s";
-            lastDrag = report.str();
+            report << L"Edit  " << std::fixed << std::setprecision(1)
+                   << (presented - dragFrame) / seconds << L" FPS / " << seconds << L" s";
+            lastDrag = report.str() + frameStats();
             expires = now + std::chrono::seconds(15);
         }
         note = changed ? L"Transform applied  /  Ctrl+Z to undo" : L"Transform canceled";
@@ -85,6 +85,16 @@ struct Window : Inspector {
         note = s.current.selected == "-" ? L"Selection cleared"
                                          : L"Selected  /  " + wide(s.current.selected);
         InvalidateRect(top, nullptr, FALSE);
+    }
+    vector<double> frameTimes;
+    Navigation::Clock::time_point lastFrame{};
+    wstring frameStats() {
+        if (frameTimes.empty())
+            return L"";
+        std::wostringstream out;
+        out << std::fixed << std::setprecision(1) << L"   med " << director::percentile(frameTimes, .5)
+            << L"   p95 " << director::percentile(frameTimes, .95) << L" ms";
+        return out.str();
     }
     wstring lastDrag;
     Navigation::Clock::time_point expires{};
@@ -122,9 +132,9 @@ struct Window : Inspector {
         auto result = navigation.finish(presented, now);
         if (result.measured()) {
             std::wostringstream report;
-            report << (result.kind == Gesture::Orbit ? L"Last orbit   " : L"Last pan   ") << std::fixed
-                   << std::setprecision(1) << result.fps() << L" FPS   /   " << result.seconds << L" s";
-            lastDrag = report.str();
+            report << (result.kind == Gesture::Orbit ? L"Orbit  " : L"Pan  ") << std::fixed
+                   << std::setprecision(1) << result.fps() << L" FPS / " << result.seconds << L" s";
+            lastDrag = report.str() + frameStats();
             expires = now + std::chrono::seconds(15);
             refreshFooter();
         }
@@ -161,10 +171,10 @@ struct Window : Inspector {
             if (comparing) {
                 txt(dc, 139, 20, directorPanel.mode == 1 ? L"ORIGINAL" : L"PROPOSED", 15, mint, 600, 98,
                     true);
-                if (start(w) > 572)
+                if (start(w) > 625)
                     txt(dc, 240, 20, L"Mint +    Amber edit    Red removal", 14, white, 500, 286);
-            } else if (start(w) > 365)
-                txt(dc, 137, 21, L"VULKAN / 0.5.3", 14, mint, 600, 130, true);
+            } else if (start(w) > 460)
+                txt(dc, 137, 21, L"VULKAN / 0.5.4", 14, mint, 600, 130, true);
             auto &a = viewed().current.camera;
             wstring labels[] = {panelOn ? L"Scene  <" : L"Scene  >",
                                 L"Camera",
@@ -188,8 +198,9 @@ struct Window : Inspector {
                 labels[6] = L"Light";
                 labels[7] = L"Director";
             }
-            for (int i = comparing ? 0 : -1; i < 8; i++) {
-                bool primary = i == 7 || i == -1;
+            int first = comparing ? (start(w) > 335 ? -1 : 0) : (start(w) > 325 ? -2 : -1);
+            for (int i = first; i < 8; i++) {
+                bool primary = i == 7 || (i == -1 && !comparing);
                 bool on = comparing
                               ? (i == directorPanel.mode - 1 || (i == 2 && directorPanel.highlight))
                               : (i == 0 && panelOn);
@@ -201,8 +212,11 @@ struct Window : Inspector {
                 auto old = SelectObject(dc, font);
                 SetBkMode(dc, TRANSPARENT);
                 SetTextColor(dc, primary ? bg : on ? mint : white);
-                DrawTextW(dc, i == -1 ? L"Director" : labels[i].c_str(), -1, &box,
-                          DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                DrawTextW(dc,
+                          i == -2   ? L"Spatial"
+                          : i == -1 ? (comparing ? L"Changes" : L"Director")
+                                    : labels[i].c_str(),
+                          -1, &box, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 SelectObject(dc, old);
                 DeleteObject(font);
             }
@@ -359,6 +373,10 @@ struct Window : Inspector {
     }
 
     void key(int k) {
+        if (k == VK_F7) {
+            director::Workbench(directorPanel, s).show(top);
+            return;
+        }
         if (k == VK_F8) {
             directorPanel.toggle(top, s);
             return;
@@ -536,6 +554,8 @@ struct Window : Inspector {
                     endEdit(false);
                     return 0;
                 }
+                frameTimes.clear();
+                lastFrame = {};
                 downX = mx;
                 downY = my;
                 click = msg == WM_LBUTTONDOWN && sidebar();
@@ -561,7 +581,10 @@ struct Window : Inspector {
                 GetClientRect(top, &r);
                 int d = mx - start(r.right);
                 int keys[] = {VK_F4, 'C', 'L', 'M', 'G', VK_SPACE, VK_F9, VK_F12};
-                if (!directorPanel.mode && d >= -94 && d < -7)
+                if ((directorPanel.mode && start(r.right) > 335 && d >= -94 && d < -7) ||
+                    (!directorPanel.mode && start(r.right) > 325 && d >= -188 && d < -101))
+                    key(VK_F7);
+                else if (!directorPanel.mode && d >= -94 && d < -7)
                     key(VK_F8);
                 if (d >= 0 && d < 8 * 94 && d % 94 < 87) {
                     int i = d / 94;
@@ -645,7 +668,7 @@ struct Window : Inspector {
         int w = std::min<int>(1520, desktop.right - desktop.left - 32),
             h = std::min<int>(854, desktop.bottom - desktop.top - 36);
         top =
-            CreateWindowW(wc.lpszClassName, L"DAEDALUS Studio 0.5.3    /    Meridian",
+            CreateWindowW(wc.lpszClassName, L"DAEDALUS Studio 0.5.4    /    Meridian",
                           WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, (desktop.left + desktop.right - w) / 2,
                           (desktop.top + desktop.bottom - h) / 2, w, h, nullptr, nullptr, inst, this);
         check(top, "Cannot create viewport");
@@ -678,8 +701,8 @@ struct Window : Inspector {
                         open = false;
                     if (directorPanel.h &&
                         (m.hwnd == directorPanel.h || IsChild(directorPanel.h, m.hwnd))) {
-                        if (m.message == WM_KEYDOWN &&
-                            (m.wParam == VK_F8 || m.wParam == VK_F6 || m.wParam == VK_ESCAPE)) {
+                        if (m.message == WM_KEYDOWN && (m.wParam == VK_F8 || m.wParam == VK_F7 ||
+                                                        m.wParam == VK_F6 || m.wParam == VK_ESCAPE)) {
                             if (m.wParam == VK_ESCAPE && !directorPanel.mode)
                                 ShowWindow(directorPanel.h, SW_HIDE);
                             else
@@ -732,6 +755,13 @@ struct Window : Inspector {
                 else if (panelOn && !shot && !navigation.active())
                     handles = Overlay(shown, rc.right, rc.bottom, tools, drag.grip.index).vertices;
                 auto pix = r.render(shown.camera, shot, handles);
+                if (r.presented != presented && (navigation.changed || drag.active())) {
+                    auto clock = Navigation::Clock::now();
+                    if (lastFrame != Navigation::Clock::time_point{} && frameTimes.size() < 65536)
+                        frameTimes.push_back(
+                            std::chrono::duration<double, std::milli>(clock - lastFrame).count());
+                    lastFrame = clock;
+                }
                 presented = r.presented;
                 if (shot && !pix.empty()) {
                     shot = false;

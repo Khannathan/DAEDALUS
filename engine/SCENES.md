@@ -1,4 +1,4 @@
-# Meridian scenes · 0.5.3
+# Meridian scenes · 0.5.4
 
 See [visual editing](VISUAL.md) for selection sets, handles, snapping and bounds.
 

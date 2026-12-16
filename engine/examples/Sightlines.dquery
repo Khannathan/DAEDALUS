@@ -1,0 +1,6 @@
+DQUERY 1
+scene.require eadfe397589b19ef
+probe.width 0 0.8 3 x 6
+probe.distance w0.lens e0.lens
+probe.grid sun -8 2 1 0.5 0.25 33 30
+scene.end

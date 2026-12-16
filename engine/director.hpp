@@ -1,5 +1,5 @@
 #pragma once
-#include "editor.hpp"
+#include "queries.hpp"
 #include "../studio/mission.hpp"
 #include <chrono>
 namespace view::director {
@@ -106,6 +106,7 @@ inline string inspection(const Scene &s) {
     for (auto &[id, box] : geometry().local)
         if (id != "sky")
             out += id + " " + vec(box.lo) + " / " + vec(box.hi) + "\n";
+    out += spatialGuide;
     out += "Protected objects and their ancestors cannot change. Protected trees also freeze every "
            "descendant and membership. Never emit scene.protect.\n";
     out += s.encode();
@@ -118,7 +119,8 @@ inline string inspection(const Scene &s) {
 }
 struct Evidence {
     string stats;
-    vector<unsigned char> pixels;
+    vector<unsigned char> pixels, sheet, matched;
+    string audit, views;
 };
 inline string changes(const Evidence &a, const Evidence &b) {
     check(!a.pixels.empty() && a.pixels.size() == b.pixels.size() && a.pixels.size() % 4 == 0,
@@ -149,7 +151,9 @@ struct Mission {
     fs::path dir, round;
     string goal, context, patch, feedback, metrics, revisions;
     bool codex = true, demo = false;
-    int budget = 3, corrections = 0, serial = 0;
+    int budget = 3, corrections = 0, serial = 0, trials = 0;
+    string answers, reviewAnswers, candidateAudit;
+    int reviewTrials = 0;
     Stage stage = Stage::inspect;
     Delta diff;
     Evidence original;
@@ -224,14 +228,35 @@ struct Mission {
                                 "verify. Give short actionable findings and end with exactly PASS or "
                                 "REQUEST CHANGES, alone on the final line.") +
                       "\nOBJECTIVE\n" + goal + revisions + "\nBASE\n" + context +
-                      "\nOriginal render: " + original.stats;
+                      "\nOriginal render: " + original.stats + "\n" + original.views;
+        if (author) {
+            prompt += trials < 2 ? "\n" + queryGuide +
+                                       "Remaining optional surveys: " + std::to_string(2 - trials) + "\n"
+                                 : "\nNo more surveys. Return final DPATCH 1 only.\n";
+            prompt += answers;
+        }
         if (!patch.empty())
             prompt += "\n" + string(author ? "PREVIOUS ATTEMPT" : "PROPOSAL") + "\n" + patch;
-        if (author)
+        if (author) {
             prompt += "\nFEEDBACK\n" + feedback;
-        else
+            if (!metrics.empty())
+                prompt += "\nMost recent validated comparison (earlier revision if the latest attempt "
+                          "failed):\n" +
+                          metrics;
+        } else
             prompt += "\nValidation and matched render:\n" + metrics + "\n" + diff.report() +
+                      "\nCandidate survey flags (advisory): " + candidateAudit +
                       "\nProposed world bounds:\n" + geometry().report(candidate);
+        if (!author && reviewTrials < 2) {
+            auto probes = queryGuide.substr(queryGuide.find("probe.distance"));
+            prompt += "\nOptional independent measurement: you may return DQUERY 1 with scene.require " +
+                      candidate.fingerprint() +
+                      " and probes ONLY on the candidate before giving your verdict. End with "
+                      "scene.end. One command per line. No edits.\n" +
+                      probes.substr(0, probes.find("Trial edits"));
+        }
+        if (!author)
+            prompt += reviewAnswers;
         auto call = round / ((author ? "author-" : "review-") + std::to_string(++serial));
         check(fs::create_directory(call), "Cannot create client workspace");
         store(call / "prompt.txt", prompt);
@@ -252,6 +277,9 @@ struct Mission {
                 store(d / "context.txt", context);
                 original = render(base, d);
                 log("Original / " + original.stats);
+                context +=
+                    "\nOriginal broad-phase flags (contacts can be intentional): " + original.audit +
+                    "\n";
                 stage = Stage::author;
                 break;
             }
@@ -261,6 +289,21 @@ struct Mission {
                     dir / ("round-" + std::to_string(corrections + 1) + "-" + std::to_string(++serial));
                 check(fs::create_directory(round), "Cannot create candidate folder");
                 auto text = ask(true);
+                if (!demo && text.starts_with("DQUERY 1") && trials < 2) {
+                    ++trials;
+                    log("Private survey " + std::to_string(trials) + " / 2");
+                    store(round / "trial.dquery", text);
+                    string answer;
+                    try {
+                        answer = queryScene(base, text);
+                    } catch (const std::exception &e) {
+                        answer = string("Survey error / ") + e.what();
+                    }
+                    store(round / "answer.txt", answer);
+                    answers += "\nPrivate trial (discarded):\n" + text + "\nResults:\n" + answer + "\n";
+                    log("Trial discarded / author receives measurements");
+                    break;
+                }
                 store(round / "proposal.dpatch", text);
                 patch = std::move(text);
                 stage = Stage::validate;
@@ -282,9 +325,11 @@ struct Mission {
                 check(fs::create_directory(d), "Cannot create validation folder");
                 store(d / "changes.txt", diff.report());
                 auto result = render(candidate, d);
+                candidateAudit = result.audit;
+                reviewAnswers.clear();
                 metrics = "Validation passed / " + candidate.fingerprint() + "\n" + diff.summary() +
                           "\nOriginal / " + original.stats + "\nProposed / " + result.stats + "\n" +
-                          changes(original, result);
+                          changes(original, result) + "\n" + result.views;
                 store(d / "validation.txt", metrics);
                 log(metrics);
                 stage = Stage::review;
@@ -294,6 +339,20 @@ struct Mission {
                 log(demo ? "Rehearsal / simulated review"
                          : "Independent review / " + mission::provider(!codex));
                 auto reply = trim(ask(false));
+                if (!demo && reply.starts_with("DQUERY 1") && reviewTrials < 2) {
+                    ++reviewTrials;
+                    string answer;
+                    try {
+                        answer = queryScene(candidate, reply, false);
+                    } catch (const std::exception &e) {
+                        answer = string("Survey error / ") + e.what();
+                    }
+                    store(round / ("review-survey-" + std::to_string(reviewTrials) + ".txt"),
+                          reply + "\n" + answer);
+                    reviewAnswers += "\nYour independent measurements:\n" + reply + "\n" + answer + "\n";
+                    log("Independent survey " + std::to_string(reviewTrials) + " / 2 completed");
+                    break;
+                }
                 auto verdict = trim(reply.substr(reply.find_last_of('\n') + 1));
                 log(reply.substr(0, 3500));
                 std::istringstream reviewLines(reply);
