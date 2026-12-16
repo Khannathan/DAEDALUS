@@ -64,6 +64,9 @@ void save(const fs::path &dir, const Scene &s, const Renderer &r, const Pixels &
         << ",\"rgbaFnv1a64\":\"" << std::hex << std::setfill('0') << std::setw(16) << hash << "\"}\n";
     write(dir / "result.json", out.str());
 }
+} // namespace view
+#include "evidence.hpp"
+namespace view {
 int selftest() {
     Mesh mesh;
     Renderer r;
@@ -127,6 +130,16 @@ int selftest() {
 int batch(const vector<fs::path> &args) try {
     if (args.size() == 1 && args[0] == "--self-test")
         return selftest();
+    if (args.size() == 3 && args[0] == "--rehearse") {
+        director::Mission m;
+        m.publish = [](string msg) { std::cout << msg; };
+        m.render = director::capture;
+        m.create(parseScene(readScene(args[1]), {}, false), args[2], "Add two violet navigation lights",
+                 true, true, 0);
+        m.run();
+        check(m.stage == director::Stage::ready, "Rehearsal failed");
+        return 0;
+    }
     bool patch = !args.empty() && (args[0] == "--apply" || args[0] == "--check");
     bool validate = !args.empty() && (args[0] == "--validate" || args[0] == "--check");
     size_t index = patch ? 3 : 2;

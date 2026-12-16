@@ -5,7 +5,7 @@
 #include <set>
 #include <functional>
 namespace view {
-constexpr size_t entityLimit = 256;
+constexpr size_t entityLimit = 2048;
 constexpr V one{1, 1, 1};
 struct Transform {
     V position{}, rotation{}, scale = one;
@@ -105,6 +105,14 @@ struct Scene {
     string selected = "-";
     State camera;
     vector<string> secondary;
+    // Director permissions belong to the scene. Human edits still use normal undo.
+    std::map<string, bool> protectedIds;
+    std::map<string, const Entity *> index() const {
+        std::map<string, const Entity *> out;
+        for (auto &e : nodes)
+            out.emplace(e.id, &e);
+        return out;
+    }
     vector<string> selection() const {
         if (selected == "-")
             return {};
@@ -187,14 +195,17 @@ struct Scene {
         }
         return false;
     }
-    vector<string> order(const string &parent = "-") const {
+    vector<string> order(const string &parent = "-", const std::set<string> &folded = {}) const {
+        std::map<string, vector<const Entity *>> children;
+        for (auto &e : nodes)
+            children[e.parent].push_back(&e);
         vector<string> ids;
         std::function<void(const string &)> visit = [&](const string &id) {
             if (id != "-")
                 ids.push_back(id);
-            for (auto &n : nodes)
-                if (n.parent == id)
-                    visit(n.id);
+            if (!folded.contains(id))
+                for (auto n : children[id])
+                    visit(n->id);
         };
         visit(parent);
         return ids;
@@ -203,10 +214,11 @@ struct Scene {
         return std::any_of(nodes.begin(), nodes.end(), [](auto &e) { return e.turn.has_value(); });
     }
     std::map<string, Resolved> resolve() const {
-        check(nodes.size() <= entityLimit, "Scene exceeds 256 entities");
-        std::set<string> ids;
+        check(nodes.size() <= entityLimit, "Scene exceeds 2048 entities");
+        auto ids = index();
+        check(ids.size() == nodes.size(), "Duplicate ID");
         for (auto &e : nodes) {
-            check(validId(e.id) && ids.insert(e.id).second, "Invalid or duplicate ID " + e.id);
+            check(validId(e.id), "Invalid or duplicate ID " + e.id);
             check(std::find(shapes().begin(), shapes().end(), e.shape) != shapes().end(),
                   "Unknown mesh " + e.shape);
             check(std::find(finishes.begin(), finishes.end(), e.lamps) != finishes.end(),
@@ -225,6 +237,8 @@ struct Scene {
                       "Turn rate exceeds 360 degrees per second");
             check(e.speed >= -8 && e.speed <= 8, "Spin must be between -8 and 8");
         }
+        for (auto &[id, tree] : protectedIds)
+            check(ids.contains(id), "Unknown protected entity " + id);
         check(selected == "-" || ids.contains(selected), "Invalid selection");
         std::set<string> picked{selected};
         for (auto &id : secondary)
@@ -239,7 +253,8 @@ struct Scene {
                 return result.at(id);
             check(active.size() < 24 && active.insert(id).second,
                   "Parent cycle or hierarchy deeper than 24 levels");
-            auto &e = at(id);
+            check(ids.contains(id), "Missing parent " + id);
+            auto &e = *ids.at(id);
             auto p = visit(e.parent);
             active.erase(id);
             check(p.depth < 24, "Hierarchy deeper than 24 levels");
@@ -267,10 +282,45 @@ struct Scene {
             visit(e.id);
         return result;
     }
+    void enforce(const Scene &next) const {
+        check(protectedIds == next.protectedIds, "Patch would change protection");
+        if (protectedIds.empty())
+            return;
+        auto before = index(), after = next.index();
+        std::set<string> fixed, branches;
+        // One top-down traversal even if many nested trees are protected.
+        for (auto &id : order()) {
+            auto p = before.at(id)->parent;
+            if (branches.contains(p) || (protectedIds.contains(id) && protectedIds.at(id))) {
+                branches.insert(id);
+                fixed.insert(id);
+            }
+            if (protectedIds.contains(id)) {
+                fixed.insert(id);
+                while (p != "-" && fixed.insert(p).second)
+                    p = before.at(p)->parent;
+            }
+        }
+        for (auto &[id, e] : after)
+            if (branches.contains(e->parent))
+                check(branches.contains(id), "Protected hierarchy changed / " + e->parent);
+        auto ordered = [&](const Scene &scene) {
+            auto ids = scene.order();
+            std::erase_if(ids, [&](const string &id) { return !branches.contains(id); });
+            return ids;
+        };
+        check(ordered(*this) == ordered(next), "Protected hierarchy changed");
+        for (auto &id : fixed)
+            check(after.contains(id) && *before.at(id) == *after.at(id),
+                  "Protected object or ancestor changed / " + id);
+    }
     string rows() const {
+        auto lookup = index();
         string text;
         for (auto &id : order())
-            text += at(id).encode() + "\n";
+            text += lookup.at(id)->encode() + "\n";
+        for (auto &[id, tree] : protectedIds)
+            text += "scene.protect " + id + (tree ? " tree\n" : " object\n");
         return text;
     }
     string fingerprint() const {
@@ -295,13 +345,15 @@ struct Scene {
         o << std::setprecision(9) << R"({"version":1,"revision":)" << escaped(fingerprint())
           << ",\"selected\":" << escaped(selected) << ",\"time\":" << camera.time << ",\"entities\":[";
         bool first = true;
+        auto lookup = index();
         for (auto &id : order()) {
-            auto &e = at(id);
+            auto &e = *lookup.at(id);
             auto &w = world.at(id);
             if (!first)
                 o << ",";
             first = false;
-            o << "\n{\"id\":" << escaped(id) << ",\"name\":" << escaped(e.name)
+            o << "\n{\"id\":" << escaped(id) << ",\"name\":" << escaped(e.name) << ",\"protected\":"
+              << (protectedIds.contains(id) ? (protectedIds.at(id) ? "\"tree\"" : "\"object\"") : "null")
               << ",\"parent\":" << escaped(e.parent) << ",\"mesh\":" << escaped(e.shape)
               << ",\"position\":" << jsonVec(e.tr.position) << ",\"rotation\":" << jsonVec(e.tr.rotation)
               << ",\"scale\":" << jsonVec(e.tr.scale)

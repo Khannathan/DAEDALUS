@@ -95,10 +95,10 @@ void validation() {
                 " group \"Group\"\n";
     reject(e, deep + "scene.end\n");
     string many = "DSCENE 1\nscene.empty\n";
-    for (int i = 0; i < 256; i++)
+    for (int i = 0; i < 2048; i++)
         many += "entity.add i" + std::to_string(i) + " - cube \"Object\"\n";
     e.read(many + "scene.end\n");
-    check(e.current.nodes.size() == 256, "Entity budget");
+    check(e.current.nodes.size() == 2048, "Entity budget");
     reject(e, "DPATCH 1\nentity.clone i1 overflow\nscene.end\n");
 }
 void persistence(fs::path path) {

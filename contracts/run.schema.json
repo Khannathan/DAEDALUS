@@ -10,7 +10,7 @@
     "run":{"type":"string","pattern":"^[0-9]{8}-[0-9]{6}-[0-9]{3}$"},
     "commit":{"type":"string","pattern":"^[0-9a-f]{40}$"},
     "referenceSource":{"type":"string","pattern":"^[0-9a-f]{40}$"},
-    "tool":{"enum":["DAEDALUS 0.3.0","DAEDALUS 0.4.0","DAEDALUS 0.4.1","DAEDALUS 0.5.0","DAEDALUS 0.5.1","DAEDALUS 0.5.2"]},
+    "tool":{"enum":["DAEDALUS 0.3.0","DAEDALUS 0.4.0","DAEDALUS 0.4.1","DAEDALUS 0.5.0","DAEDALUS 0.5.1","DAEDALUS 0.5.2","DAEDALUS 0.5.3"]},
     "environment":{"const":"win64"},
     "tickHz":{"const":120},
     "verdict":{"enum":["pass","fail"]},

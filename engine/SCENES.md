@@ -1,4 +1,4 @@
-# Meridian scenes · 0.5.2
+# Meridian scenes · 0.5.3
 
 See [visual editing](VISUAL.md) for selection sets, handles, snapping and bounds.
 
@@ -49,13 +49,15 @@ Invoke-Item (Join-Path $out 'frame.bmp')
 
 Inspect the candidate frame and load its scene.dscene with F9. Alternatively, load the patch directly against the same original scene in Studio. The revision guard checks the authored hierarchy before any edit. It excludes the camera, selection and animation clock. It is a change detector, not a signature. Use the saved scene when exchanging work across different machines. The built-in procedural scene may have slightly different floating-point coordinates on other compilers.
 
-Use --check instead of --apply to test a patch without rendering. Use --run instead of --validate to render a scene or camera. The runner exits 0 on success and 1 on error. If it created the output folder, inspect result.json for errors. No renderer command launches an AI client or approves changes. Mission Control automation for these files is outside this preview.
+Use --check instead of --apply to test a patch without rendering. Use --run instead of --validate to render a scene or camera. The runner exits 0 on success and 1 on error. If it created the output folder, inspect result.json for errors. No renderer command launches an AI client or approves changes. The [Scene Director guide](DIRECTOR.md) describes the live workflow and local rehearsal.
 
 ## Scene rules
+
+- Scene and patch files allow 2 MiB, 10,000 commands and 768 bytes per command. Live proposals have smaller limits in the catalog. Scene protection records affect the revision. Older builds cannot read these records.
 
 - DSCENE 1 begins with scene.empty or scene.meridian. DPATCH 1 uses the current scene. Both require scene.end. The caller must create parents before children. Lines are processed in order on an isolated copy. Any invalid operation rejects the entire batch. A patch can undo or redo its own last 128 changed states. It cannot access prior editor history.
 - Local axes use Y up. Scale is applied before X, Y and Z rotation, followed by translation. The parent transform then applies to the child. The world basis vectors in entities.json are the transformed X, Y and Z axes. Spin multiplies the instrument's built-in rotor and dial animations. It propagates to descendants. Zero freezes the built-in rotation. A negative value reverses it.
 - A nonzero entity.turn attaches a Y-axis turntable to any entity. This adds degrees per second times scene time to local Y rotation. Zero detaches it. Lamp color overrides emissive accents. Inherit uses the parent setting. Original restores the mesh palette. Off dims the accents. These settings do not add point lights.
 - entity.clone copies descendants using the new root ID, a period and each source descendant ID. A collision or an ID over 64 characters rejects the clone. The command keeps the same local coordinates until moved. entity.remove deletes a whole subtree. entity.parent changes only the parent reference.
-- Entity IDs are unique within the scene. Names are quoted printable ASCII. Built-in geometry, 256 entities and 24 hierarchy levels are the preview limits. Validation also bounds the products of ancestor scales to 0.001–100, total reach to 500 m and the combined spin multiplier to ±64. See contracts/scene.json for individual field limits.
+- Entity IDs are unique within the scene. Names are quoted printable ASCII. Built-in geometry, 2,048 entities and 24 hierarchy levels are the preview limits. Validation also bounds the products of ancestor scales to 0.001–100, total reach to 500 m and the combined spin multiplier to ±64. See contracts/scene.json for individual field limits.
 - Rendering compares best at the same resolution and device. The default camera may crop distant objects in narrow windows. Toggle the sidebar or zoom out to widen the composition. The current fixed shadow map covers the central region.

@@ -72,9 +72,10 @@ struct Geometry {
                     b.include(m.point(box.corner(i)));
             }
         }
+        auto lookup = s.index();
         auto order = s.order();
         for (auto it = order.rbegin(); it != order.rend(); ++it) {
-            auto &p = s.at(*it).parent;
+            auto &p = lookup.at(*it)->parent;
             if (p != "-")
                 boxes[p].merge(boxes.at(*it));
         }
@@ -89,8 +90,9 @@ struct Geometry {
         auto w = s.resolve();
         float nearest = 250;
         string hit = "-";
+        auto lookup = s.index();
         for (auto &id : s.order()) {
-            auto &e = s.at(id);
+            auto &e = *lookup.at(id);
             auto &r = w.at(id);
             if (!r.visible || e.shape == "group")
                 continue;

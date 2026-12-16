@@ -9,6 +9,8 @@ inline wstring wide(const string &s) {
     return wstring(s.begin(), s.end());
 }
 inline wstring scalar(float x, int precision = 9) {
+    if (x == 0 && precision < 9)
+        return L"0";
     std::wostringstream o;
     o.imbue(std::locale::classic());
     o << std::setprecision(precision) << x;
@@ -113,7 +115,13 @@ struct Properties {
         line("spin", text(621));
         line("turn", text(623));
         line("visible", IsDlgButtonChecked(h, 622) == BST_CHECKED ? "1" : "0");
-        s.patch(body);
+        // The inspector is a human edit. File and agent patches separately enforce AI locks.
+        auto next = s.current;
+        std::istringstream lines(body);
+        string command;
+        while (std::getline(lines, command))
+            sceneCommand(next, command);
+        s.commit(std::move(next));
     }
     void show(HWND parent) {
         check(DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(600), parent, dialog,
@@ -172,7 +180,15 @@ struct Inspector {
     std::set<string> folded = {"signals"};
     string saved = s.current.fingerprint();
     wstring note = L"Shift-click to select several objects";
-    bool dirty() const { return saved != s.current.fingerprint(); }
+    mutable uint64_t seenRevision = 0;
+    mutable string seenFingerprint;
+    bool dirty() const {
+        if (seenRevision != s.revision) {
+            seenFingerprint = s.current.fingerprint();
+            seenRevision = s.revision;
+        }
+        return saved != seenFingerprint;
+    }
     string nextId() const {
         int i = 1;
         while (std::any_of(s.current.nodes.begin(), s.current.nodes.end(), [&](auto &e) {
@@ -193,19 +209,7 @@ struct Inspector {
             if (ids[i] == id)
                 scroll = std::max(0, int(i) - 2);
     }
-    vector<string> rows() const {
-        vector<string> result;
-        std::function<void(const string &)> visit = [&](const string &id) {
-            if (id != "-")
-                result.push_back(id);
-            if (!folded.contains(id))
-                for (auto &e : s.current.nodes)
-                    if (e.parent == id)
-                        visit(e.id);
-        };
-        visit("-");
-        return result;
-    }
+    vector<string> rows() const { return s.current.order("-", folded); }
     enum {
         OpenFile = 800,
         SaveFile,
@@ -311,8 +315,11 @@ struct Inspector {
                 label(x, y + 3, folded.contains(id) ? L"+" : L"–", 15, mint, 18);
                 target(x - 2, y, 21, rowHeight, Expand, id);
             }
-            label(x + 20, y + 2, wide(e.name), 14, a.visible ? (selected ? mint : white) : muted,
-                  240 - x);
+            label(x + 20, y + 2,
+                  (scene.protectedIds.contains(id) ? (scene.protectedIds.at(id) ? L"[T] " : L"[L] ")
+                                                   : std::wstring{}) +
+                      wide(e.name),
+                  14, a.visible ? (selected ? mint : white) : muted, 240 - x);
             target(x + 20, y, 243 - x, rowHeight, Select, id);
             label(268, y + 4, e.visible ? (a.visible ? L"ON" : L"---") : L"OFF", 13,
                   a.visible ? mint : muted, 32, true);

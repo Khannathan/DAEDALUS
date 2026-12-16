@@ -6,7 +6,14 @@
     "view": {"header":"DVIEW 1", "catalog":"viewport.json"}
   },
   "syntax": "One command per line. Printable ASCII with LF or CRLF. Separate arguments by spaces. Use double quotes for names. Escape double quotes and backslashes with backslash. Empty lines and lines beginning with # are ignored.",
-  "limits": {"fileBytes":262144,"commandBytes":768,"commands":1024,"history":128,"entities":256,"depth":24,"nameLength":48,"idLength":64},
+  "limits": {"fileBytes":2097152,"commandBytes":768,"commands":10000,"history":128,"entities":2048,"depth":24,"nameLength":48,"idLength":64},
+  "director": {
+    "since":"0.5.3", "sceneOnly":{"scene.protect":["id","object|tree"]},
+    "patch":{"requireRevision":true,"maxEdits":1024,"maxReplyBytes":524288,"allowPrefixes":["entity.","selection."],"exclude":["entity.frame","selection.pick"]},
+    "corrections":{"minimum":0,"default":3,"maximum":5},
+    "approval":"human only after independent PASS",
+    "rehearse":["--rehearse","scene.dscene","unusedOutputFolder"]
+  },
   "idPattern": "^(?!-$)[A-Za-z0-9_.-]{1,64}$",
   "rootOrNoSelection": "-",
   "meshes": ["group","platform","bridge","frame","rotor","dials","lens","coast","cube","column","lantern","tower1","tower2","tower3","tower4","tower5","tower6","tower7","tower8","tower9","tower10","tower11","tower12","tower13"],

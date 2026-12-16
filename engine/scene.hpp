@@ -42,8 +42,9 @@ struct Mesh {
     static vector<Draw> assemble(const Scene &s, const std::map<string, Section> &parts) {
         auto world = s.resolve();
         vector<Draw> items;
+        auto lookup = s.index();
         for (auto &id : s.order()) {
-            auto &e = s.at(id);
+            auto &e = *lookup.at(id);
             auto &w = world.at(id);
             if (!w.visible || e.shape == "group")
                 continue;

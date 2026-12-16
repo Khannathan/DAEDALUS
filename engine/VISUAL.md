@@ -1,4 +1,4 @@
-# Visual editing in 0.5.2
+# Visual editing in 0.5.3
 
 ## Controls
 
@@ -39,4 +39,4 @@ Check the revision in entities.json before editing. A revision covers the author
 - spatial.json reports the revision, ordered selection and world-axis-aligned bounds of each visible mesh including visible descendants at the captured time. Min and max are XYZ metres. Empty or hidden subtrees have null bounds. Bounds describe geometry before water clipping and occlusion. Editor brackets use a cheaper conservative box. They can be larger than the mesh.
 - Scene files retain the selection. Selection alone does not change the authored revision or trigger a save warning. Existing 0.5.1 scene files remain readable. Deselect extra objects before saving a copy intended for 0.5.1.
 
-The [scene guide](SCENES.md) covers the batch runner and limits. Run --check to validate a patch without GPU access. Use --apply to produce a frame. Neither operation changes the input file. Mission Control does not dispatch these scene commands automatically.
+The [scene guide](SCENES.md) covers the batch runner and limits. Run --check to validate a patch without GPU access. Use --apply to produce a frame. Neither operation changes the input file. For automatic scene missions, see [Scene Director](DIRECTOR.md).

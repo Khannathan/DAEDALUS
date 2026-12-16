@@ -696,7 +696,7 @@ struct Renderer : Api {
         if (capture && !readback.id)
             buffer(readback, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         if (!overlay.empty()) {
-            constexpr size_t capacity = 65536;
+            constexpr size_t capacity = entityLimit * 96 + 8192;
             check(overlay.size() <= capacity, "Too many editor vertices");
             if (!handles.id)
                 buffer(handles, capacity * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -734,10 +734,15 @@ struct Renderer : Api {
             if (!light)
                 vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &descriptor,
                                         0, nullptr);
-            for (uint32_t i = 0; i < objects.size(); i++) {
+            // Merge consecutive instances without changing depth or draw order.
+            for (uint32_t i = 0; i < objects.size();) {
                 auto &section = objects[i].part;
+                auto end = i + 1;
+                while (end < objects.size() && objects[end].part.start == section.start)
+                    ++end;
                 if (!light || section.shadow)
-                    vkCmdDraw(cmd, section.count, 1, section.start, i);
+                    vkCmdDraw(cmd, section.count, end - i, section.start, i);
+                i = end;
             }
             if (!light && !overlay.empty()) {
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, handlePipe);

@@ -33,7 +33,7 @@ struct Arguments {
         check(!(in >> s), "Unexpected argument " + s);
     }
 };
-inline void sceneCommand(Scene &s, const string &line) {
+inline void sceneCommand(Scene &s, const string &line, bool validate = true) {
     Arguments args(line);
     auto op = args.word();
     if (op == "scene.require") {
@@ -105,6 +105,8 @@ inline void sceneCommand(Scene &s, const string &line) {
             if (s.below(s.selected, id))
                 s.select(e.parent);
             std::erase_if(s.secondary, [&](auto &n) { return s.below(n, id); });
+            for (auto &gone : ids)
+                s.protectedIds.erase(gone);
             std::erase_if(s.nodes,
                           [&](auto &n) { return std::find(ids.begin(), ids.end(), n.id) != ids.end(); });
         } else if (op == "entity.name")
@@ -152,11 +154,12 @@ inline void sceneCommand(Scene &s, const string &line) {
         return;
     }
     args.finish();
-    s.resolve();
+    if (validate)
+        s.resolve();
 }
 inline string readScene(const fs::path &p) {
-    check(fs::is_regular_file(p) && fs::file_size(p) <= 262144,
-          "Scene must be a regular file of at most 256 KiB");
+    check(fs::is_regular_file(p) && fs::file_size(p) <= 2097152,
+          "Scene must be a regular file of at most 2 MiB");
     std::ifstream f(p, std::ios::binary);
     check(bool(f), "Cannot read file");
     string data{std::istreambuf_iterator<char>(f), {}};
@@ -165,13 +168,14 @@ inline string readScene(const fs::path &p) {
 }
 // A batch runs against an isolated copy. Only a fully validated batch enters history.
 inline Scene parseScene(const string &text, const Scene &base, bool patch) {
-    check(text.size() <= 262144, "Scene file too large");
+    check(text.size() <= 2097152, "Scene file too large");
     std::istringstream lines(text);
     string line;
     int row = 0, count = 0;
     Scene s = base;
     vector<Scene> past, future;
-    bool end = false;
+    bool end = false, defining = false;
+    std::set<string> defined;
     while (std::getline(lines, line)) {
         row++;
         if (line.ends_with('\r'))
@@ -183,7 +187,7 @@ inline Scene parseScene(const string &text, const Scene &base, bool patch) {
             }
             if (line.empty() || line[0] == '#')
                 continue;
-            check(!end && line.size() <= 768 && ++count <= 1024,
+            check(!end && line.size() <= 768 && ++count <= 10000,
                   "Too many commands, oversized line or data after scene.end");
             check(std::all_of(line.begin(), line.end(),
                               [](unsigned char c) { return c >= 32 && c <= 126; }),
@@ -192,6 +196,47 @@ inline Scene parseScene(const string &text, const Scene &base, bool patch) {
                 check(line == "scene.empty" || line == "scene.meridian",
                       "Expected scene.empty or scene.meridian");
                 s = line == "scene.empty" ? Scene{} : Scene::meridian();
+                continue;
+            }
+            // Validate a contiguous block of definitions once. Keep parent-before-child ordering.
+            if (!patch && (line.starts_with("entity.define ") || line.starts_with("entity.add "))) {
+                if (!defining) {
+                    defined = {"-"};
+                    for (auto &e : s.nodes)
+                        defined.insert(e.id);
+                    defining = true;
+                }
+                sceneCommand(s, line, false);
+                auto &e = s.nodes.back();
+                check(s.nodes.size() <= entityLimit && defined.contains(e.parent) &&
+                          defined.insert(e.id).second,
+                      "Bad definition, parent or scene capacity");
+                continue;
+            }
+            if (defining && line.starts_with("entity.turn ")) {
+                Arguments args(line);
+                args.word();
+                if (args.word() == s.nodes.back().id && !s.nodes.back().turn) {
+                    sceneCommand(s, line, false);
+                    continue;
+                }
+            }
+            if (defining) {
+                s.resolve();
+                defining = false;
+            }
+            if (!patch && line.starts_with("selection.add ")) {
+                sceneCommand(s, line, false);
+                continue;
+            }
+            if (!patch && line.starts_with("scene.protect ")) {
+                Arguments args(line);
+                args.word();
+                auto id = args.word(), mode = args.word();
+                args.finish();
+                check(s.has(id) && (mode == "object" || mode == "tree") &&
+                          s.protectedIds.emplace(id, mode == "tree").second,
+                      "Invalid protection");
                 continue;
             }
             if (line == "scene.end") {
@@ -222,6 +267,8 @@ inline Scene parseScene(const string &text, const Scene &base, bool patch) {
     }
     check(end && count >= 2, "Incomplete scene or patch. Expected scene.end");
     s.resolve();
+    if (patch)
+        base.enforce(s);
     return s;
 }
 struct Editor {
@@ -240,7 +287,7 @@ struct Editor {
             push(undo, current);
             redo.clear();
         }
-        if (next.nodes != current.nodes)
+        if (next.nodes != current.nodes || next.protectedIds != current.protectedIds)
             revision++;
         current = std::move(next);
     }

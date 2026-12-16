@@ -1,6 +1,7 @@
 #pragma once
 #include "inspector.hpp"
 #include "navigation.hpp"
+#include "panel.hpp"
 #include <windowsx.h>
 #include <commdlg.h>
 #include <shlobj.h>
@@ -8,6 +9,23 @@ namespace view {
 using std::wstring;
 struct Window : Inspector {
     HWND top{}, canvas{};
+    director::Panel directorPanel;
+    Editor &viewed() { return directorPanel.mode ? directorPanel.preview : s; }
+    bool sidebar() const { return panelOn && !directorPanel.mode; }
+    Window() {
+        directorPanel.before = [this] {
+            finishDrag();
+            endEdit(false);
+            play = false;
+            shot = false;
+        };
+        directorPanel.refresh = [this] {
+            ++s.revision;
+            if (!directorPanel.mode)
+                reveal();
+            layout();
+        };
+    }
 
     bool open = true, play = true, shot = false;
     int preset = 0;
@@ -58,7 +76,7 @@ struct Window : Inspector {
         if (click && std::abs(mx - downX) < 4 && std::abs(my - downY) < 4)
             return;
         click = false;
-        navigation.move(s, mx, my, presented, Navigation::Clock::now());
+        navigation.move(viewed(), mx, my, presented, Navigation::Clock::now());
     }
     static bool shift() { return (GetKeyState(VK_SHIFT) & 0x8000) != 0; }
     void picked(bool scrollToSelection = true) {
@@ -139,9 +157,15 @@ struct Window : Inspector {
             fill(dc, 0, 0, w, header, panel);
             fill(dc, 0, 0, 5, header, mint);
             txt(dc, 19, 14, L"Meridian", 23, white, 650);
-            if (start(w) > 270)
-                txt(dc, 137, 21, L"VULKAN / 0.5.2", 14, mint, 600, 130, true);
-            auto &a = s.current.camera;
+            bool comparing = directorPanel.mode != 0;
+            if (comparing) {
+                txt(dc, 139, 20, directorPanel.mode == 1 ? L"ORIGINAL" : L"PROPOSED", 15, mint, 600, 98,
+                    true);
+                if (start(w) > 572)
+                    txt(dc, 240, 20, L"Mint +    Amber edit    Red removal", 14, white, 500, 286);
+            } else if (start(w) > 365)
+                txt(dc, 137, 21, L"VULKAN / 0.5.3", 14, mint, 600, 130, true);
+            auto &a = viewed().current.camera;
             wstring labels[] = {panelOn ? L"Scene  <" : L"Scene  >",
                                 L"Camera",
                                 a.light == 0   ? L"Sunset"
@@ -154,24 +178,40 @@ struct Window : Inspector {
                                 play ? L"Pause" : L"Play",
                                 L"Load file",
                                 L"Capture"};
-            for (int i = 0; i < 8; i++) {
+            if (comparing) {
+                labels[0] = L"Original";
+                labels[1] = L"Proposed";
+                labels[2] = L"Highlights";
+                labels[3] = L"Editor";
+                labels[4] = L"Grid";
+                labels[5] = L"Camera";
+                labels[6] = L"Light";
+                labels[7] = L"Director";
+            }
+            for (int i = comparing ? 0 : -1; i < 8; i++) {
+                bool primary = i == 7 || i == -1;
+                bool on = comparing
+                              ? (i == directorPanel.mode - 1 || (i == 2 && directorPanel.highlight))
+                              : (i == 0 && panelOn);
                 int left = start(w) + 94 * i;
-                fill(dc, left, 13, 87, 34, i == 7 ? mint : i == 0 && panelOn ? RGB(31, 69, 72) : rim);
+                fill(dc, left, 13, 87, 34, primary ? mint : on ? RGB(31, 69, 72) : rim);
                 RECT box{left, 13, left + 87, 47};
                 HFONT font = CreateFontW(-15, 0, 0, 0, 550, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                          CLEARTYPE_QUALITY, 0, L"Segoe UI");
                 auto old = SelectObject(dc, font);
                 SetBkMode(dc, TRANSPARENT);
-                SetTextColor(dc, i == 7 ? bg : i == 0 && panelOn ? mint : white);
-                DrawTextW(dc, labels[i].c_str(), -1, &box, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                SetTextColor(dc, primary ? bg : on ? mint : white);
+                DrawTextW(dc, i == -1 ? L"Director" : labels[i].c_str(), -1, &box,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 SelectObject(dc, old);
                 DeleteObject(font);
             }
-            paintSidebar(dc, w, h);
+            if (!comparing)
+                paintSidebar(dc, w, h);
             paintFooter(dc, w, h);
         });
     }
-    int canvasWidth(int w) const { return std::max(1, w - (panelOn ? rail : 0)); }
+    int canvasWidth(int w) const { return std::max(1, w - (sidebar() ? rail : 0)); }
     void layout() {
         RECT r;
         GetClientRect(top, &r);
@@ -180,6 +220,13 @@ struct Window : Inspector {
         InvalidateRect(top, nullptr, FALSE);
     }
     void close() {
+        if (directorPanel.busy() || directorPanel.ready() || directorPanel.suspended) {
+            if (MessageBoxW(top,
+                            L"Close this mission and leave its evidence on disk? A pending proposal "
+                            L"cannot be approved after exit.",
+                            L"Scene Director", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+                return;
+        }
         if (!dirty() ||
             MessageBoxW(top,
                         L"Leave without saving the scene edits? Choose No to return and use Save copy.",
@@ -312,6 +359,26 @@ struct Window : Inspector {
     }
 
     void key(int k) {
+        if (k == VK_F8) {
+            directorPanel.toggle(top, s);
+            return;
+        }
+        if (k == VK_F6 && directorPanel.ready()) {
+            directorPanel.compare(directorPanel.mode == 2 ? 1 : 2);
+            return;
+        }
+        if (directorPanel.mode) {
+            auto &e = viewed();
+            if (k == VK_ESCAPE)
+                directorPanel.compare(0);
+            if (k == 'C')
+                e.apply("camera.preset " + std::to_string(preset = (preset + 1) % 4), false);
+            if (k == 'L')
+                e.apply("light.set " + std::to_string((e.current.camera.light + 1) % 3), false);
+            if (k == 'G')
+                e.apply("grid.set " + std::to_string(!e.current.camera.grid), false);
+            return;
+        }
         auto &a = s.current.camera;
         if (GetKeyState(VK_CONTROL) & 0x8000) {
             if (k == 'N') {
@@ -427,7 +494,7 @@ struct Window : Inspector {
             return 0;
         case WM_GETMINMAXINFO:
             if (!child) {
-                reinterpret_cast<MINMAXINFO *>(p)->ptMinTrackSize = {978, 615};
+                reinterpret_cast<MINMAXINFO *>(p)->ptMinTrackSize = {1020, 650};
                 return 0;
             }
             break;
@@ -471,7 +538,7 @@ struct Window : Inspector {
                 }
                 downX = mx;
                 downY = my;
-                click = msg == WM_LBUTTONDOWN && panelOn;
+                click = msg == WM_LBUTTONDOWN && sidebar();
                 if (click && !tools.selectOnly && !shift()) {
                     RECT r;
                     GetClientRect(canvas, &r);
@@ -494,9 +561,18 @@ struct Window : Inspector {
                 GetClientRect(top, &r);
                 int d = mx - start(r.right);
                 int keys[] = {VK_F4, 'C', 'L', 'M', 'G', VK_SPACE, VK_F9, VK_F12};
-                if (d >= 0 && d < 8 * 94 && d % 94 < 87)
-                    key(keys[d / 94]);
-            } else if (msg == WM_LBUTTONDOWN && panelOn) {
+                if (!directorPanel.mode && d >= -94 && d < -7)
+                    key(VK_F8);
+                if (d >= 0 && d < 8 * 94 && d % 94 < 87) {
+                    int i = d / 94;
+                    if (!directorPanel.mode)
+                        key(keys[i]);
+                    else if (i < 4)
+                        directorPanel.action(915 + i);
+                    else
+                        key(i == 4 ? 'G' : i == 5 ? 'C' : i == 6 ? 'L' : VK_F8);
+                }
+            } else if (msg == WM_LBUTTONDOWN && sidebar()) {
                 for (auto hit : hits)
                     if (PtInRect(&hit.bounds, POINT{mx, my})) {
                         act(hit.code, hit.id);
@@ -544,12 +620,12 @@ struct Window : Inspector {
             ScreenToClient(top, &pos);
             RECT client;
             GetClientRect(top, &client);
-            if (panelOn && pos.x >= client.right - rail) {
+            if (sidebar() && pos.x >= client.right - rail) {
                 scroll += GET_WHEEL_DELTA_WPARAM(k) > 0 ? -3 : 3;
                 InvalidateRect(top, nullptr, FALSE);
                 return 0;
             }
-            if (Navigation::wheel(s, GET_WHEEL_DELTA_WPARAM(k) / 120.f) && panelOn)
+            if (Navigation::wheel(viewed(), GET_WHEEL_DELTA_WPARAM(k) / 120.f) && panelOn)
                 InvalidateRect(top, nullptr, FALSE);
             return 0;
         }
@@ -569,7 +645,7 @@ struct Window : Inspector {
         int w = std::min<int>(1520, desktop.right - desktop.left - 32),
             h = std::min<int>(854, desktop.bottom - desktop.top - 36);
         top =
-            CreateWindowW(wc.lpszClassName, L"DAEDALUS Studio 0.5.2    /    Meridian",
+            CreateWindowW(wc.lpszClassName, L"DAEDALUS Studio 0.5.3    /    Meridian",
                           WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, (desktop.left + desktop.right - w) / 2,
                           (desktop.top + desktop.bottom - h) / 2, w, h, nullptr, nullptr, inst, this);
         check(top, "Cannot create viewport");
@@ -600,6 +676,19 @@ struct Window : Inspector {
                      --budget) {
                     if (m.message == WM_QUIT)
                         open = false;
+                    if (directorPanel.h &&
+                        (m.hwnd == directorPanel.h || IsChild(directorPanel.h, m.hwnd))) {
+                        if (m.message == WM_KEYDOWN &&
+                            (m.wParam == VK_F8 || m.wParam == VK_F6 || m.wParam == VK_ESCAPE)) {
+                            if (m.wParam == VK_ESCAPE && !directorPanel.mode)
+                                ShowWindow(directorPanel.h, SW_HIDE);
+                            else
+                                key(int(m.wParam));
+                            continue;
+                        }
+                        if (IsDialogMessageW(directorPanel.h, &m))
+                            continue;
+                    }
                     TranslateMessage(&m);
                     DispatchMessageW(&m);
                 }
@@ -631,16 +720,18 @@ struct Window : Inspector {
                                               s.current.camera.time + std::min(dt, .1f), 86400.f)),
                             false);
                 preview();
-                if (rendered != s.revision ||
-                    (s.current.animated() && poseTime != s.current.camera.time)) {
-                    poseTime = s.current.camera.time;
-                    r.setScene(s.current);
+                auto &shown = viewed().current;
+                if (rendered != s.revision || (shown.animated() && poseTime != shown.camera.time)) {
+                    poseTime = shown.camera.time;
+                    r.setScene(shown);
                     rendered = s.revision;
                 }
                 vector<Vertex> handles;
-                if (panelOn && !shot && !navigation.active())
-                    handles = Overlay(s.current, rc.right, rc.bottom, tools, drag.grip.index).vertices;
-                auto pix = r.render(s.current.camera, shot, handles);
+                if (directorPanel.mode)
+                    handles = directorPanel.marks(rc.right, rc.bottom);
+                else if (panelOn && !shot && !navigation.active())
+                    handles = Overlay(shown, rc.right, rc.bottom, tools, drag.grip.index).vertices;
+                auto pix = r.render(shown.camera, shot, handles);
                 presented = r.presented;
                 if (shot && !pix.empty()) {
                     shot = false;
@@ -663,6 +754,15 @@ struct Window : Inspector {
                     refreshFooter();
                 }
             }
+        }
+        if (directorPanel.busy()) {
+            desk::cancel = true;
+            directorPanel.worker.join();
+        }
+        if (!directorPanel.m.dir.empty()) {
+            auto &m = directorPanel.m;
+            if (!fs::exists(m.dir / "decision.txt"))
+                m.decide(director::Stage::canceled);
         }
         DestroyWindow(top);
     }

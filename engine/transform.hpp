@@ -105,6 +105,8 @@ inline void removeChosen(Scene &s) {
         for (auto &n : s.order(id))
             gone.insert(n);
     check(!gone.empty(), "Empty selection");
+    for (auto &id : gone)
+        s.protectedIds.erase(id);
     std::erase_if(s.nodes, [&](auto &n) { return gone.contains(n.id); });
     s.select("-");
 }

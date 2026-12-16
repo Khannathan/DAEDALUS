@@ -11,6 +11,7 @@ IndexChecks.exe "source" "%CHECK%\index" || goto error
 MissionChecks.exe || goto error
 ViewportChecks.exe "examples" || goto error
 NavigationChecks.exe || goto error
+for %%S in (protection capacity loop stops) do DirectorChecks.exe %%S "%CHECK%" || goto error
 for %%S in (picking grouping spaces gestures) do VisualChecks.exe %%S || goto error
 for %%S in (hierarchy validation persistence animation) do SceneChecks.exe %%S "examples" || goto error
 for %%S in (move errors policy decision create quality) do ContinuityChecks.exe %%S temp || goto error
